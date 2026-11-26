@@ -21,6 +21,8 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - Estado no DataViva: `nivel=estado&loc=31` (código IBGE da UF). Brasil: `nivel=regiao` sem `loc` (soma das 5 regiões).
 - IPCA: SIDRA tabela 1737, variável 2266, mensal; usamos a média anual só de anos com 12 meses.
 - Regras do veredito ficam em `RegrasCarreira` (Services/Analise); a tabela de pontos está em docs/FASES.md.
+- Séries com salto num único ano (`SerieTemporal.DetectarSalto`) pontuam pela mediana das variações
+  anuais, não pelo CAGR; sempre testar regra nova com séries reais (ver caso de Picos em docs/FASES.md).
 
 ## Regras de domínio (não negociáveis)
 - **A IA nunca calcula nem inventa números.** Indicadores e veredito são calculados em C#
@@ -39,8 +41,9 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
   O cache é um Decorator (memória → PostgreSQL → API) e o cliente HTTP não sabe que há cache.
 - PostgreSQL via EF Core + Npgsql. Busca de nomes: texto normalizado (sem acento) + todas as palavras contidas.
 - Serviços devolvem `ResultadoServico<T>` (Ok / NaoEncontrado → 404 / Indisponivel → 503); erros em ProblemDetails.
-- IA atrás de `IModeloLinguagem`. Provedor em `Ia:Provedor`: `Ollama` (local, desenvolvimento)
-  ou `Anthropic` (SDK oficial, demo pública). O modelo vem de `Ia:Modelo`.
+- IA atrás de `IModeloLinguagem`. Provedor em `Ia:Provedor`: `Ollama` (local, padrão, modelo em
+  `Ia:ModeloOllama`) ou `Anthropic` (SDK oficial `Anthropic`, modelo em `Ia:ModeloAnthropic`,
+  chave em user-secrets `Ia:ChaveAnthropic` ou `ANTHROPIC_API_KEY`).
 - Fluxo fixo em 2 chamadas: extrair JSON validado por esquema → C# calcula → IA redige.
   Avisos obrigatórios são colados pelo código; números do texto da IA são conferidos.
 - Agente em `Agent/`: `AgenteChat` orquestra; prompts em `Agent/Prompts/*.md` (recurso embutido).

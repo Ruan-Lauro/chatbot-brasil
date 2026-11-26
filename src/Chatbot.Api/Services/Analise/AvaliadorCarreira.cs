@@ -47,6 +47,18 @@ public sealed class RegrasCarreira
 
     /// <summary>Pontos mínimos para verde; abaixo de zero é vermelho.</summary>
     public int PontosVerde { get; init; } = 3;
+
+    /// <summary>
+    /// Salto: um único ano com variação de pelo menos este tamanho (0,40 = 40%) que explica
+    /// boa parte do período. Nesse caso os pontos usam o ritmo típico (mediana dos anos).
+    /// </summary>
+    public decimal SaltoMinimoEmprego { get; init; } = 0.40m;
+
+    /// <summary>Para salário real, 20% num ano já é fora da curva (ex.: novo piso salarial).</summary>
+    public decimal SaltoMinimoSalario { get; init; } = 0.20m;
+
+    /// <summary>Fração da variação do período que o ano do salto precisa explicar.</summary>
+    public decimal ParticipacaoMinimaSalto { get; init; } = 0.5m;
 }
 
 /// <summary>
@@ -89,9 +101,9 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
                 volumeLocal, "vínculos", d.FonteRais),
         };
 
-        var tendencia = AvaliarTendencia(d, baseTendencia, nomeBase, motivos, indicadores);
+        var (tendencia, saltoEmprego) = AvaliarTendencia(d, baseTendencia, nomeBase, motivos, indicadores);
         var salario = AvaliarSalarioRelativo(d, ultimoAno, motivos, indicadores);
-        var ganhoReal = AvaliarGanhoReal(d, poucosEmpregos ? baseTendencia : d.Local, nomeBase, motivos, indicadores);
+        var (ganhoReal, saltoSalario) = AvaliarGanhoReal(d, poucosEmpregos ? baseTendencia : d.Local, nomeBase, motivos, indicadores);
         var concentracao = AvaliarConcentracao(d, ultimoAno, volumeLocal, encolhendo: tendencia < 0, motivos, indicadores);
 
         int?[] pontos = [tendencia, salario, ganhoReal, concentracao];
@@ -107,13 +119,23 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
             : avaliados == IndicadoresAvaliados ? Confianca.Alta
             : Confianca.Media;
 
+        // Um salto num único ano torna a tendência menos previsível: confiança no máximo média.
+        if ((saltoEmprego || saltoSalario) && confianca == Confianca.Alta) confianca = Confianca.Media;
+        if (saltoEmprego || saltoSalario)
+        {
+            avisos.Add("Há um salto concentrado em um único ano. Para os pontos usamos o ritmo típico " +
+                       "(a mediana das variações anuais), que não é distorcido por um ano fora da curva.");
+        }
+
         if (d.Ipca is not null) avisos.Add("Salários comparados entre anos já descontam a inflação (IPCA).");
         avisos.Add("Ainda não avaliamos quantas pessoas se formam na área (concorrência por vagas).");
 
         return new Avaliacao(true, new Veredito(nivel, total, confianca, motivos), indicadores, avisos);
     }
 
-    private int? AvaliarTendencia(DadosCarreira d, SerieEmprego base_, string nomeBase, List<string> motivos, List<Indicador> indicadores)
+    /// <returns>Os pontos e se a tendência tem um salto concentrado num ano.</returns>
+    private (int? Pontos, bool Salto) AvaliarTendencia(
+        DadosCarreira d, SerieEmprego base_, string nomeBase, List<string> motivos, List<Indicador> indicadores)
     {
         var serie = base_.Vinculos.Recorte(d.Anos);
         var cagr = serie.CalcularCagr();
@@ -126,18 +148,34 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         if (cagr is null)
         {
             indicadores.Add(Indicador.SemDado(codigo, nome, "%", d.FonteRais, "Série curta demais para medir a tendência."));
-            return null;
+            return (null, false);
         }
 
         var valor = Percentual(cagr)!.Value;
-        var pontos = valor > regras.CrescimentoForte ? 2 : valor >= 0 ? 1 : -2;
         var frase = (valor >= 0
             ? $"Empregos crescendo {Formatar.Percentual(cagr.Value)} ao ano em {nomeBase}"
             : $"Empregos diminuindo {Formatar.Percentual(-cagr.Value)} ao ano em {nomeBase}") + CompararComBrasil(cagr.Value, brasil) + ".";
 
+        // Um ano fora da curva distorce o CAGR: nesse caso os pontos usam o ritmo típico.
+        var salto = serie.DetectarSalto(regras.SaltoMinimoEmprego, regras.ParticipacaoMinimaSalto);
+        var tipico = salto is null ? null : serie.MedianaVariacaoAnual();
+        var valorPontuado = tipico is null ? valor : Percentual(tipico)!.Value;
+        if (salto is not null && tipico is not null)
+        {
+            frase += salto.Taxa > 0
+                ? $" Mas quase todo esse crescimento veio de {salto.Ano} (+{Formatar.Percentual(salto.Taxa)} em um ano), " +
+                  "o que pode ser algo pontual, como uma contratação em massa; "
+                : $" Mas essa queda se concentra em {salto.Ano} ({Formatar.Percentual(salto.Taxa)} em um ano), " +
+                  "o que pode ser algo pontual, como um fechamento; ";
+            frase += $"no ritmo típico dos anos, a variação é de {Formatar.Percentual(tipico.Value)} ao ano.";
+            indicadores.Add(Indicador.Informativo("crescimento_tipico_emprego",
+                $"Ritmo típico do emprego por ano em {nomeBase} (mediana)", valorPontuado, "%", d.FonteRais));
+        }
+
+        var pontos = valorPontuado > regras.CrescimentoForte ? 2 : valorPontuado >= 0 ? 1 : -2;
         motivos.Add(frase);
         indicadores.Add(new Indicador(codigo, nome, valor, "%", StatusDado.Ok, frase, d.FonteRais, pontos));
-        return pontos;
+        return (pontos, salto is not null);
     }
 
     private int? AvaliarSalarioRelativo(DadosCarreira d, int ano, List<string> motivos, List<Indicador> indicadores)
@@ -166,14 +204,16 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         return pontos;
     }
 
-    private int? AvaliarGanhoReal(DadosCarreira d, SerieEmprego base_, string nomeBase, List<string> motivos, List<Indicador> indicadores)
+    /// <returns>Os pontos e se o salário real teve um salto concentrado num ano.</returns>
+    private (int? Pontos, bool Salto) AvaliarGanhoReal(
+        DadosCarreira d, SerieEmprego base_, string nomeBase, List<string> motivos, List<Indicador> indicadores)
     {
         const string codigo = "crescimento_real_salario";
         const string nome = "Ganho do salário acima da inflação, por ano";
         if (d.Ipca is null)
         {
             indicadores.Add(Indicador.SemDado(codigo, nome, "%", d.FonteRais, "Inflação (IPCA) indisponível no momento."));
-            return null;
+            return (null, false);
         }
 
         var real = CorrigirPelaInflacao(base_.SalarioMedio.Recorte(d.Anos), d.Ipca);
@@ -181,20 +221,33 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         if (cagr is null)
         {
             indicadores.Add(Indicador.SemDado(codigo, nome, "%", d.FonteRais, "Série curta demais para medir o ganho real."));
-            return null;
+            return (null, false);
         }
 
         var valor = Percentual(cagr)!.Value;
-        var pontos = valor > regras.GanhoRealBom ? 1 : valor < regras.PerdaRealRuim ? -1 : 0;
         var frase = valor > regras.GanhoRealBom
             ? $"Salário subindo {Formatar.Percentual(cagr.Value)} ao ano acima da inflação em {nomeBase}."
             : valor < regras.PerdaRealRuim
                 ? $"Salário perdendo para a inflação em {nomeBase} ({Formatar.Percentual(cagr.Value)} ao ano)."
                 : $"Salário acompanhando a inflação em {nomeBase}, sem ganho real relevante.";
 
+        var salto = real.DetectarSalto(regras.SaltoMinimoSalario, regras.ParticipacaoMinimaSalto);
+        var tipico = salto is null ? null : real.MedianaVariacaoAnual();
+        var valorPontuado = tipico is null ? valor : Percentual(tipico)!.Value;
+        if (salto is not null && tipico is not null)
+        {
+            frase += salto.Taxa > 0
+                ? $" Mas o ganho se concentra em {salto.Ano} (+{Formatar.Percentual(salto.Taxa)} acima da inflação em um ano), " +
+                  "o que pode ter sido algo pontual, como um novo piso salarial; "
+                : $" Mas a perda se concentra em {salto.Ano} ({Formatar.Percentual(salto.Taxa)} em um ano), " +
+                  "o que pode ter sido algo pontual; ";
+            frase += $"no ritmo típico dos anos, a variação real é de {Formatar.Percentual(tipico.Value)} ao ano.";
+        }
+
+        var pontos = valorPontuado > regras.GanhoRealBom ? 1 : valorPontuado < regras.PerdaRealRuim ? -1 : 0;
         motivos.Add(frase);
         indicadores.Add(new Indicador(codigo, nome, valor, "%", StatusDado.Ok, frase, $"{d.FonteRais}; {d.FonteIpca}", pontos));
-        return pontos;
+        return (pontos, salto is not null);
     }
 
     /// <summary>

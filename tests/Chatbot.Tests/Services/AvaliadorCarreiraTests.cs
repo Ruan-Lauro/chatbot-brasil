@@ -118,6 +118,62 @@ public class AvaliadorCarreiraTests
         Assert.Contains(esperado, avaliacao.Veredito!.Motivos);
     }
 
+    /// <summary>Série real de técnicos de enfermagem em Picos (PI), RAIS 2020–2025.</summary>
+    private static SerieEmprego Picos() => new(
+        new SerieTemporal("Empregos formais", "vínculos",
+            [new(2020, 199), new(2021, 220), new(2022, 232), new(2023, 231), new(2024, 321), new(2025, 709)]),
+        new SerieTemporal("Salário médio mensal", "R$",
+            [new(2020, 1471), new(2021, 1714), new(2022, 1912), new(2023, 2601), new(2024, 2924), new(2025, 3055)]));
+
+    [Fact]
+    public void Salto_num_ano_so_pontua_pelo_ritmo_tipico_e_avisa()
+    {
+        var avaliacao = _avaliador.Avaliar(Cenario(local: Picos()));
+
+        var tendencia = Ind(avaliacao, "crescimento_anual_emprego");
+        Assert.Equal(28.9m, tendencia.Valor);   // o número do período continua visível
+        Assert.Equal(2, tendencia.Pontos);      // ritmo típico 10,6% ainda é forte
+        Assert.Contains("2025", tendencia.Interpretacao);
+        Assert.Contains("120,9%", tendencia.Interpretacao);
+        Assert.Contains("pontual", tendencia.Interpretacao);
+        Assert.Contains("10,6% ao ano", tendencia.Interpretacao);
+        Assert.Equal(10.6m, Ind(avaliacao, "crescimento_tipico_emprego").Valor);
+    }
+
+    [Fact]
+    public void Salto_derruba_a_confianca_para_no_maximo_media()
+    {
+        var avaliacao = _avaliador.Avaliar(Cenario(local: Picos()));
+
+        Assert.Equal(Confianca.Media, avaliacao.Veredito!.Confianca);
+        Assert.Contains(avaliacao.Avisos, a => a.Contains("salto", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Salto_de_salario_num_ano_so_tambem_e_explicado()
+    {
+        var avaliacao = _avaliador.Avaliar(Cenario(local: Picos()));
+
+        var ganho = Ind(avaliacao, "crescimento_real_salario");
+        Assert.Contains("2023", ganho.Interpretacao);
+        Assert.Contains("pontual", ganho.Interpretacao);
+    }
+
+    [Fact]
+    public void Queda_abrupta_num_ano_so_pontua_pelo_ritmo_tipico()
+    {
+        var queda = new SerieEmprego(
+            new SerieTemporal("Empregos formais", "vínculos",
+                [new(2020, 1000), new(2021, 1030), new(2022, 1060), new(2023, 1090), new(2024, 1120), new(2025, 500)]),
+            Crescendo(3300, 0.06, "Salário médio mensal"));
+
+        var tendencia = Ind(_avaliador.Avaliar(Cenario(local: queda)), "crescimento_anual_emprego");
+
+        Assert.True(tendencia.Valor < 0);
+        Assert.Equal(1, tendencia.Pontos); // antes do tombo crescia ~2,9% ao ano
+        Assert.Contains("queda", tendencia.Interpretacao);
+    }
+
     [Fact]
     public void Ser_polo_de_uma_profissao_que_esta_encolhendo_nao_conta_como_vantagem()
     {

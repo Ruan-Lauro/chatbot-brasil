@@ -29,17 +29,26 @@ public sealed class IaOptions
 {
     public const string Secao = "Ia";
 
-    /// <summary>"Ollama" (local) por enquanto; "Anthropic" entra na Fase 2b.</summary>
+    /// <summary>"Ollama" (IA local, sem custo) ou "Anthropic" (API na nuvem, paga por uso).</summary>
     public string Provedor { get; init; } = "Ollama";
 
-    public string Modelo { get; init; } = "qwen3.5:4b";
+    public string ModeloOllama { get; init; } = "qwen3.5:4b";
+
+    /// <summary>Modelo da Anthropic. Para custo menor, use "claude-haiku-5-5".</summary>
+    public string ModeloAnthropic { get; init; } = "claude-opus-5-5";
+
+    /// <summary>
+    /// Chave da API da Anthropic. Nunca no appsettings: use
+    /// <c>dotnet user-secrets set "Ia:ChaveAnthropic" "sk-ant-..."</c> ou a variável ANTHROPIC_API_KEY.
+    /// </summary>
+    public string? ChaveAnthropic { get; init; }
 
     public string UrlOllama { get; init; } = "http://localhost:11434/";
 
     /// <summary>Modo de raciocínio (thinking). Desligado: o qwen3.5:4b fica bem mais rápido.</summary>
     public bool Raciocinio { get; init; }
 
-    /// <summary>IA local em CPU leva ~10–30 s por chamada.</summary>
+    /// <summary>IA local em CPU leva ~10–30 s por chamada; na nuvem, poucos segundos.</summary>
     public int TimeoutSegundos { get; init; } = 180;
 
     /// <summary>Limite de tokens do texto final (controla tamanho e custo).</summary>

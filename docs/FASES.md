@@ -19,7 +19,7 @@ números e admitindo quando não há dados suficientes.
 | 0 | Base | Dados públicos chegando, com cache e busca por nome | ✅ Concluída |
 | 1 | Cérebro | Veredito calculado por regras, sem IA | ✅ Concluída |
 | 2 | Agente | Chat: a IA entende a pergunta e explica o veredito | ✅ Concluída (IA local) |
-| 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | ⏳ Próxima |
+| 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | 🟡 Implementada; falta testar com chave e o teto de gasto |
 | 3 | Educação | Quantas pessoas se formam na área (concorrência) | ⏳ |
 | 4 | Negócio | Análise de setor e de CNPJ ("vale a pena abrir aqui?") | ⏳ |
 | 5 | Agora | Contratações e demissões dos últimos 12 meses | ⏳ |
@@ -123,6 +123,36 @@ encolhendo não soma ponto.** Telemarketing em São Paulo é 2× mais concentrad
 Brasil, mas perde 10,9% dos empregos por ano. Mais concentração ali significa mais gente
 disputando as vagas que restam.
 
+### Salto em um único ano (regra adicionada depois do caso de Picos)
+
+O CAGR só olha o primeiro e o último ano. Se o emprego ficou parado por anos e explodiu
+no fim, ele mostra um crescimento "anual" que nunca aconteceu. Caso real, técnicos de
+enfermagem em Picos (PI):
+
+| 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|
+| 199 | 220 | 232 | 231 | 321 | **709** (+121% num ano) |
+
+O CAGR dá **+28,9% ao ano**, mas o ritmo típico é **~10,6%**. O salário teve o mesmo
+padrão em 2023 (+30% acima da inflação num ano, provavelmente o piso nacional da enfermagem).
+
+**Regra:** é um *salto* quando um único ano
+
+- varia pelo menos **40%** (emprego) ou **20%** (salário real), para cima ou para baixo, e
+- explica **mais da metade** da variação do período (medida em logaritmo, em que as
+  variações dos anos somam a do período).
+
+Quando há salto:
+1. O número do período continua visível, mas os **pontos usam o ritmo típico**, que é a
+   mediana das variações anuais (um ano fora da curva não a mexe).
+2. O motivo explica: *"Mas quase todo esse crescimento veio de 2025 (+120,9% em um ano),
+   o que pode ser algo pontual, como uma contratação em massa; no ritmo típico dos anos, a
+   variação é de 10,6% ao ano."*
+3. A **confiança cai para no máximo média**.
+
+Com a regra, Picos continua 🟢, porque mesmo o ritmo típico é forte, mas com confiança
+**média** e os dois alertas. Os outros cinco exemplos abaixo não mudaram (nenhum alarme falso).
+
 ### Do total de pontos ao veredito
 
 | Pontos | Veredito |
@@ -137,6 +167,8 @@ disputando as vagas que restam.
 | **Média** | 2 ou 3 indicadores tinham dados |
 | **Baixa** | Menos de 50 empregos na cidade, só 1 indicador, ou série com menos de 3 anos |
 
+Um salto em um único ano limita a confiança a **média**.
+
 As regras comparam o valor **arredondado que o usuário vê**. Se a tela mostra "3,0%", a
 regra também usa 3,0, e o texto nunca contradiz a pontuação. Os limites ficam em
 `RegrasCarreira` e podem ser ajustados no `appsettings.json`.
@@ -145,6 +177,7 @@ regra também usa 3,0, e o texto nunca contradiz a pontuação. Os limites ficam
 
 | Pergunta | Veredito | Por quê |
 |---|---|---|
+| Técnico de enfermagem em Picos (PI) | 🟢 5 pts · **média** | +28,9%/ano, mas com salto em 2025 (ritmo típico 10,6%) · salário com salto em 2023 · polo (1,6×) |
 | Técnico de enfermagem em Juiz de Fora | 🟢 4 pts · alta | +4,9%/ano · salário 12,6% acima da média · +2,0%/ano acima da inflação · polo (1,6×) |
 | Analista de TI em São Paulo | 🟢 5 pts · alta | +8,0%/ano · salário R$ 10.979 · polo (3,1×) |
 | Analista de TI em Serra do Salitre (MG) | 🟡 2 pts · **baixa** | Só 5 empregos: usa a tendência de MG (+6,9%) · profissão rara na cidade |
@@ -223,8 +256,40 @@ prompts versionados em `Agent/Prompts/*.md`.
 verificáveis automaticamente. Por isso a resposta da API sempre traz também o veredito e
 os motivos estruturados, gerados pelo código.
 
-**Ainda falta (Fase 2b):** `AnthropicModeloLinguagem` para a versão pública (mais
-rápida e precisa), com teto diário de gasto registrado no banco.
+**Ajuste depois do caso de Picos:** a "parte dos empregos da cidade" (ex.: 3,5%) saiu dos
+fatos enviados à IA, porque ela a leu como "mercado pequeno" quando era 1,6× a proporção do
+Brasil. E o prompt não pede mais "um ponto de atenção" a qualquer custo: só termina com um
+alerta se algum motivo trouxer um.
+
+---
+
+## Fase 2b — Agente na nuvem (Anthropic) ✅ implementada, falta testar com chave
+
+**Objetivo:** o mesmo chat, com uma IA mais rápida e precisa para a versão pública.
+
+**O que foi feito:**
+- `AnthropicModeloLinguagem`, segunda implementação de `IModeloLinguagem`, com o SDK
+  oficial `Anthropic` (NuGet). A troca é só configuração: `"Ia:Provedor": "Anthropic"`.
+- Modelo padrão `claude-opus-5-5` (`Ia:ModeloAnthropic`); para custo menor, `claude-haiku-5-5`.
+- Esforço de raciocínio **baixo** (as duas tarefas são simples), JSON de formato
+  obrigatório na extração e **fallback de recusa no servidor** (se o modelo recusar por
+  política de segurança, a API refaz a chamada em outro modelo).
+- Chave guardada fora do Git, em `user-secrets` (`Ia:ChaveAnthropic`) ou na variável
+  `ANTHROPIC_API_KEY`.
+- Tokens de cada chamada registrados no log.
+
+**Para ligar** (com o terminal na pasta do projeto):
+
+```powershell
+dotnet user-secrets set "Ia:ChaveAnthropic" "sk-ant-..." --project src/Chatbot.Api
+```
+
+```powershell
+dotnet user-secrets set "Ia:Provedor" "Anthropic" --project src/Chatbot.Api
+```
+
+**Ainda falta:** teste real com uma chave, e o **teto diário de gasto** (tabela `uso_ia`
+somando tokens; acima do limite, o chat responde com o texto padrão, sem chamar a IA).
 
 ---
 

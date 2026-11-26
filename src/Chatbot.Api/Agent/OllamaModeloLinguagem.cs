@@ -14,7 +14,7 @@ public sealed class OllamaModeloLinguagem(HttpClient http, IOptions<IaOptions> o
 {
     private readonly IaOptions _opcoes = opcoes.Value;
 
-    public string Nome => $"Ollama/{_opcoes.Modelo}";
+    public string Nome => $"Ollama/{_opcoes.ModeloOllama}";
 
     public async Task<RespostaModelo> GerarAsync(PedidoModelo pedido, CancellationToken ct = default)
     {
@@ -24,7 +24,7 @@ public sealed class OllamaModeloLinguagem(HttpClient http, IOptions<IaOptions> o
 
         var corpo = new JsonObject
         {
-            ["model"] = _opcoes.Modelo,
+            ["model"] = _opcoes.ModeloOllama,
             ["stream"] = false,
             ["think"] = _opcoes.Raciocinio,
             ["options"] = new JsonObject { ["temperature"] = 0, ["num_predict"] = pedido.MaxTokens },
@@ -40,7 +40,7 @@ public sealed class OllamaModeloLinguagem(HttpClient http, IOptions<IaOptions> o
             {
                 var detalhe = await resposta.Content.ReadAsStringAsync(ct);
                 throw new ModeloIndisponivelException(
-                    $"O Ollama respondeu HTTP {(int)resposta.StatusCode}. O modelo '{_opcoes.Modelo}' está instalado? ({detalhe})");
+                    $"O Ollama respondeu HTTP {(int)resposta.StatusCode}. O modelo '{_opcoes.ModeloOllama}' está instalado? ({detalhe})");
             }
 
             using var json = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(ct));

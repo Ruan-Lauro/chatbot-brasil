@@ -45,6 +45,13 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
         }
     }
 
+    /// <summary>
+    /// Indicadores que não vão para a IA porque ela os interpretou errado. Ex.: "3,5% dos
+    /// empregos da cidade" virou "mercado pequeno", quando era 1,6× a proporção do Brasil
+    /// (essa informação já está, bem explicada, no motivo da concentração).
+    /// </summary>
+    private static readonly HashSet<string> ForaDosFatos = ["participacao_emprego_cidade"];
+
     /// <summary>Os fatos entregues à IA, numa linha por informação. Tudo já formatado em pt-BR.</summary>
     public static string MontarFatos(AnaliseCarreiraResponse a)
     {
@@ -55,7 +62,9 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
         sb.AppendLine("Motivos:");
         foreach (var motivo in v.Motivos) sb.AppendLine($"- {motivo}");
 
-        var informativos = a.Indicadores.Where(i => i.Pontos is null && i.Status == "ok" && i.Valor is not null).ToList();
+        var informativos = a.Indicadores
+            .Where(i => i.Pontos is null && i.Status == "ok" && i.Valor is not null && !ForaDosFatos.Contains(i.Codigo))
+            .ToList();
         if (informativos.Count > 0)
         {
             sb.AppendLine("Outros números:");

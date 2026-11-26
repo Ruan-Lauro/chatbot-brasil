@@ -72,14 +72,30 @@ builder.Services.AddSingleton(builder.Configuration.GetSection("RegrasCarreira")
 builder.Services.AddSingleton<IAvaliador<DadosCarreira>, AvaliadorCarreira>();
 builder.Services.AddScoped<IAnaliseCarreiraService, AnaliseCarreiraService>();
 
-// ---- Agente de chat (Fase 2): IA local via Ollama ----
+// ---- Agente de chat: IA local (Ollama) ou na nuvem (Anthropic), escolhida em Ia:Provedor ----
 builder.Services.Configure<IaOptions>(builder.Configuration.GetSection(IaOptions.Secao));
-builder.Services.AddHttpClient<IModeloLinguagem, OllamaModeloLinguagem>((sp, http) =>
+var provedorIa = builder.Configuration.GetValue("Ia:Provedor", "Ollama");
+if (string.Equals(provedorIa, "Anthropic", StringComparison.OrdinalIgnoreCase))
 {
-    var ia = sp.GetRequiredService<IOptions<IaOptions>>().Value;
-    http.BaseAddress = new Uri(ia.UrlOllama);
-    http.Timeout = TimeSpan.FromSeconds(ia.TimeoutSegundos);
-});
+    builder.Services.AddSingleton(sp =>
+    {
+        var ia = sp.GetRequiredService<IOptions<IaOptions>>().Value;
+        // Sem chave em Ia:ChaveAnthropic, o SDK usa a variável de ambiente ANTHROPIC_API_KEY.
+        return string.IsNullOrWhiteSpace(ia.ChaveAnthropic)
+            ? new Anthropic.AnthropicClient { Timeout = TimeSpan.FromSeconds(ia.TimeoutSegundos) }
+            : new Anthropic.AnthropicClient { ApiKey = ia.ChaveAnthropic, Timeout = TimeSpan.FromSeconds(ia.TimeoutSegundos) };
+    });
+    builder.Services.AddScoped<IModeloLinguagem, AnthropicModeloLinguagem>();
+}
+else
+{
+    builder.Services.AddHttpClient<IModeloLinguagem, OllamaModeloLinguagem>((sp, http) =>
+    {
+        var ia = sp.GetRequiredService<IOptions<IaOptions>>().Value;
+        http.BaseAddress = new Uri(ia.UrlOllama);
+        http.Timeout = TimeSpan.FromSeconds(ia.TimeoutSegundos);
+    });
+}
 builder.Services.AddScoped<ExtratorIntencao>();
 builder.Services.AddScoped<RedatorResposta>();
 builder.Services.AddScoped<AgenteChat>();

@@ -19,7 +19,7 @@ flowchart TB
         C["Controllers<br/>recebem HTTP e validam"] --> S["Services<br/>casos de uso"]
         C -->|POST /chat| AG["Agent<br/>AgenteChat · Extrator · Redator"]
         AG --> S
-        AG --> LM["IModeloLinguagem<br/>OllamaModeloLinguagem"]
+        AG --> LM["IModeloLinguagem<br/>Ollama ou Anthropic"]
         S --> AV["Analise<br/>CalculadoraIndicadores<br/>AvaliadorCarreira"]
         S --> R["Data<br/>RepositorioReferencia"]
         S --> FC["Integrations/Cache<br/>decorators com cache"]
@@ -27,7 +27,8 @@ flowchart TB
         FC --> CD["CacheDados<br/>memória + PostgreSQL"]
     end
 
-    LM -->|HTTP local| OL["Ollama<br/>qwen3.5:4b"]
+    LM -->|HTTP local · padrão| OL["Ollama<br/>qwen3.5:4b"]
+    LM -.->|SDK oficial · Ia:Provedor=Anthropic| AN["API Anthropic<br/>claude-opus-5-5"]
     R --> PG[("PostgreSQL<br/>municipio_ref · ocupacao_ref<br/>cache_consulta")]
     CD --> PG
     CL -->|HTTPS + retry/timeout| EXT["APIs públicas<br/>DataViva · IBGE/SIDRA"]
@@ -43,7 +44,7 @@ internet e sem banco.
 | Pasta | Responsabilidade | Principais classes |
 |---|---|---|
 | `Controllers/` | Recebe HTTP, valida parâmetros, traduz o resultado em código HTTP | `MunicipiosController`, `OcupacoesController`, `ChatController`, `ApiControllerBase` |
-| `Agent/` | O chat: IA entende a pergunta, código resolve e calcula, IA explica, código confere | `AgenteChat`, `ExtratorIntencao`, `RedatorResposta`, `ValidadorNumeros`, `IModeloLinguagem`, `OllamaModeloLinguagem` |
+| `Agent/` | O chat: IA entende a pergunta, código resolve e calcula, IA explica, código confere | `AgenteChat`, `ExtratorIntencao`, `RedatorResposta`, `ValidadorNumeros`, `IModeloLinguagem`, `OllamaModeloLinguagem`, `AnthropicModeloLinguagem` |
 | `Agent/Prompts/` | Textos de instrução da IA, versionados e embutidos no executável | `extracao.md`, `redacao.md` |
 | `DTOs/` | Contratos da API: o formato exato do JSON que entra e sai | `BuscaQuery`, `EmpregoQuery`, `AnaliseCarreiraResponse`, `VereditoDto` |
 | `Services/` | Casos de uso: juntam fontes, repositório e análise | `AnaliseCarreiraService`, `EmpregoOcupacaoService`, `PerfilMunicipioService`, `BuscaService` |
@@ -141,7 +142,7 @@ sequenceDiagram
 | **Interface + injeção de dependência** | `IFonteEmprego`, `IFonteDemografia`, `IRepositorioReferencia` registradas no `Program.cs` | Trocar a implementação (fonte real, cache, falsa nos testes) sem mexer em quem usa |
 | **Decorator** | `FonteEmpregoComCache` envolve `DataVivaClient` | Colocar cache sem alterar o cliente HTTP, que nem sabe que o cache existe |
 | **Strategy** | `IAvaliador<TDados>` → `AvaliadorCarreira` (e `AvaliadorSetor` na Fase 4) | Regras de análise diferentes atrás do mesmo contrato |
-| **Strategy (provedor de IA)** | `IModeloLinguagem` → `OllamaModeloLinguagem` (e `AnthropicModeloLinguagem` na Fase 2b) | Trocar a IA local pela da nuvem só na configuração; nos testes entra uma IA falsa |
+| **Strategy (provedor de IA)** | `IModeloLinguagem` → `OllamaModeloLinguagem` ou `AnthropicModeloLinguagem` | Trocar a IA local pela da nuvem só na configuração; nos testes entra uma IA falsa |
 | **Fallback / degradação graciosa** | `RedatorResposta.TextoPadrao`, cache vencido, indicadores `sem_dado` | O sistema continua respondendo quando uma peça falha (IA, fonte de dados) |
 | **Herança / classe base** | `ClienteHttpBase` → `DataVivaClient`, `SidraClient`, `IbgeLocalidadesClient` | Tratar rede, timeout e JSON inválido num lugar só |
 | **Repository** | `RepositorioReferencia` | Isolar consultas do EF Core e a lógica de busca por nome |
@@ -279,18 +280,18 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **222 testes**, que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **243 testes**, que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
 |---|---|---|
-| Models | 46 | Regras puras: validação de códigos, CAGR com anos faltando, normalização de texto |
+| Models | 52 | Regras puras: validação de códigos, CAGR com anos faltando, detector de salto, mediana, normalização de texto |
 | DTOs | 12 | Validação das requisições (`DataAnnotations`) |
 | Integrations | 34 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`) e cache |
 | Data | 12 | Busca por nome com EF Core InMemory |
-| Services | 45 | Calculadora, avaliador e casos de uso com fontes falsas (NSubstitute) |
-| Agent | 52 | Cliente do Ollama com resposta real salva, extrator, validador de números e o fluxo do agente com IA falsa (inclusive os erros reais da IA viraram casos de teste) |
-| Api | 21 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON e chat |
+| Services | 49 | Calculadora, avaliador e casos de uso com fontes falsas (NSubstitute) |
+| Agent | 61 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (inclusive os erros reais da IA viraram casos de teste) |
+| Api | 23 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON, chat e troca de provedor de IA |
 
 ```powershell
 dotnet test
@@ -339,10 +340,17 @@ sequenceDiagram
 - **Configuração** na seção `Ia` do `appsettings.json`: modelo, endereço do Ollama,
   raciocínio desligado, timeout de 180 s e limite de tokens da resposta.
 
-### Próximo passo da arquitetura (Fase 2b em diante)
+### Provedor na nuvem (Fase 2b)
 
-- `AnthropicModeloLinguagem` (SDK oficial) como segunda implementação de
-  `IModeloLinguagem`, escolhida por `Ia:Provedor`, com registro de uso e teto diário de gasto.
+- `AnthropicModeloLinguagem` usa o SDK oficial `Anthropic`: esforço baixo, JSON de formato
+  obrigatório (`BetaOutputConfig` + `BetaJsonOutputFormat`) e fallback de recusa no servidor.
+- Escolhido por `Ia:Provedor = Anthropic`; chave em `user-secrets` (`Ia:ChaveAnthropic`) ou `ANTHROPIC_API_KEY`.
+- Erros do SDK (chave inválida, limite de uso, rede) viram `ModeloIndisponivelException`, então o
+  agente se comporta igual com qualquer provedor.
+
+### Próximos passos da arquitetura
+
+- Teto diário de gasto com IA (tabela `uso_ia`).
 - Novas fontes (INEP, BrasilAPI, CAGED) entram como novas interfaces em
   `Integrations/`, com cache pelo mesmo decorator, e novos avaliadores pela `IAvaliador<T>`.
 
@@ -371,5 +379,5 @@ tabelas e carrega os municípios e as ocupações, o que leva alguns segundos.
 | HTTP resiliente | `Microsoft.Extensions.Http.Resilience` |
 | Documentação da API | OpenAPI nativo do .NET + Swagger UI + Scalar |
 | Testes | xUnit, NSubstitute, `WebApplicationFactory`, EF Core InMemory |
-| IA | Ollama (`qwen3.5:4b`, raciocínio desligado) com saída estruturada em JSON; SDK oficial da Anthropic na Fase 2b |
+| IA | Ollama (`qwen3.5:4b`, raciocínio desligado) ou SDK oficial `Anthropic` (`claude-opus-5-5`), ambos com saída estruturada em JSON |
 | Proteção de uso | Rate limiter nativo do ASP.NET Core |

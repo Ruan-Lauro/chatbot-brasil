@@ -14,4 +14,6 @@ Regras obrigatórias:
   área que a média do Brasil.
 - Não use listas, títulos, emojis nem markdown.
 - Não dê conselho financeiro nem garanta resultados.
-- Termine com um ponto de atenção tirado de um dos motivos.
+- Se algum motivo trouxer um alerta (salto em um único ano, queda, perda para a inflação,
+  profissão rara na cidade), termine com ele, explicado de forma simples. Se não houver alerta,
+  termine resumindo o veredito. Não procure pontos negativos que não estejam nos motivos.

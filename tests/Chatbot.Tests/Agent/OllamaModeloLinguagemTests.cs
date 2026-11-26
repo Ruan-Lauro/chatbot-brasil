@@ -11,7 +11,7 @@ public class OllamaModeloLinguagemTests
 {
     private static OllamaModeloLinguagem Criar(HttpFalso http, bool raciocinio = false) =>
         new(http.CriarCliente("http://localhost:11434/"),
-            Options.Create(new IaOptions { Modelo = "qwen3.5:4b", Raciocinio = raciocinio }));
+            Options.Create(new IaOptions { ModeloOllama = "qwen3.5:4b", Raciocinio = raciocinio }));
 
     private static PedidoModelo Pedido(JsonElement? esquema = null) =>
         new("Você é um extrator.", [new MensagemModelo("user", "Vale a pena ser caixa em BH?")], esquema, MaxTokens: 200);

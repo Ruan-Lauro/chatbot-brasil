@@ -485,3 +485,27 @@ a 2ª chamada (CPU Ryzen 7 5700U, sem GPU).
 
 **Limite conhecido:** frases sem números não são verificáveis automaticamente; a resposta
 sempre traz também o veredito e os motivos estruturados, gerados pelo código.
+
+## 14. Ajustes depois do caso de Picos e Fase 2b (26/11/2026)
+
+**Caso:** técnicos de enfermagem em Picos (PI) saíram 🟢 com confiança alta e "+28,9% ao
+ano", mas o emprego ficou estável de 2020 a 2023 e saltou +121% só em 2025; o salário real
+saltou +30% só em 2023 (provável piso nacional da enfermagem).
+
+**Decisões:**
+- **Detector de salto** em `SerieTemporal.DetectarSalto`: um ano que varia ≥ 40%
+  (emprego) ou ≥ 20% (salário real) e explica ≥ 50% da variação do período (em log).
+- Com salto, os **pontos usam a mediana das variações anuais** (ritmo típico); o número do
+  período continua visível, o motivo explica o salto e a confiança fica no máximo média.
+- Participação acima de 1,5 é tratada como série que oscila, não como salto.
+- `participacao_emprego_cidade` saiu dos fatos da IA (foi lida como "mercado pequeno").
+- O prompt de redação só termina com alerta se algum motivo trouxer um.
+- Validação: Picos agora fica 🟢 com confiança **média** e os dois alertas; os cinco casos
+  anteriores ficaram iguais.
+
+**Fase 2b:**
+- `AnthropicModeloLinguagem` com o SDK oficial (`Anthropic` 13.14.0), escolhido por `Ia:Provedor`.
+- Modelo padrão `claude-opus-5-5`, esforço baixo, JSON de formato obrigatório e fallback de
+  recusa no servidor; `Ia:Modelo` foi renomeado para `Ia:ModeloOllama`.
+- `user-secrets` habilitado no projeto para a chave (`Ia:ChaveAnthropic`).
+- **Pendente:** teste com chave real e teto diário de gasto.
