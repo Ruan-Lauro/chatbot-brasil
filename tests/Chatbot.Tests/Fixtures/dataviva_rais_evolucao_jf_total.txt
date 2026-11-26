@@ -1,0 +1,66 @@
+event: start
+data: {"total": 20}
+
+event: year
+data: {"ano": 2006, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 106938, "remun": 95681770.04999986}]}
+
+event: year
+data: {"ano": 2007, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 112241, "remun": 107100300.60000002}]}
+
+event: year
+data: {"ano": 2008, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 122467, "remun": 131397479.0199998}]}
+
+event: year
+data: {"ano": 2009, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 128062, "remun": 152290088.10999992}]}
+
+event: year
+data: {"ano": 2010, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 134320, "remun": 172372030.79999998}]}
+
+event: year
+data: {"ano": 2011, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 140710, "remun": 199466514.56}]}
+
+event: year
+data: {"ano": 2012, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 150360, "remun": 230672814.79000026}]}
+
+event: year
+data: {"ano": 2013, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 153610, "remun": 254397120.94999933}]}
+
+event: year
+data: {"ano": 2014, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 151936, "remun": 280395137.91}]}
+
+event: year
+data: {"ano": 2015, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 147024, "remun": 289138022.18999934}]}
+
+event: year
+data: {"ano": 2016, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 144249, "remun": 312333828.3199994}]}
+
+event: year
+data: {"ano": 2017, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 143344, "remun": 331266401.21000195}]}
+
+event: year
+data: {"ano": 2018, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 144196, "remun": 345717053.28999966}]}
+
+event: year
+data: {"ano": 2019, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 144171, "remun": 347001388.4799991}]}
+
+event: year
+data: {"ano": 2020, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 141071, "remun": 335043620.10999954}]}
+
+event: year
+data: {"ano": 2021, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 143531, "remun": 381568520.81999886}]}
+
+event: year
+data: {"ano": 2022, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 150336, "remun": 413648823.50999814}]}
+
+event: year
+data: {"ano": 2023, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 161197, "remun": 428097458.55000144}]}
+
+event: year
+data: {"ano": 2024, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 170696, "remun": 505818003.8400008}]}
+
+event: year
+data: {"ano": 2025, "itens": [{"id": null, "codigo": "313670", "loc": "313670", "vinc": 177593, "remun": 544084818.37}]}
+
+event: done
+data: {}
+

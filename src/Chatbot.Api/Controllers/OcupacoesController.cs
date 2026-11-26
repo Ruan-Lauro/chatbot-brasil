@@ -1,0 +1,30 @@
+using System.ComponentModel.DataAnnotations;
+using Chatbot.Api.DTOs.Requests;
+using Chatbot.Api.DTOs.Responses;
+using Chatbot.Api.Services;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Chatbot.Api.Controllers;
+
+[Route("api/v1/ocupacoes")]
+public sealed class OcupacoesController(BuscaService busca, EmpregoOcupacaoService emprego) : ApiControllerBase
+{
+    /// <summary>Busca a família CBO pelo nome da profissão.</summary>
+    [HttpGet]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<OcupacaoBuscaDto>>> Buscar([FromQuery] BuscaQuery query, CancellationToken ct) =>
+        Ok(await busca.BuscarOcupacoesAsync(query, ct));
+
+    /// <summary>Emprego formal da ocupação no município: séries e indicadores do período.</summary>
+    [HttpGet("{cbo}/emprego")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<EmpregoOcupacaoResponse>> Emprego(
+        [FromRoute, RegularExpression(@"^\d{4}$", ErrorMessage = "A família CBO deve ter 4 dígitos.")] string cbo,
+        [FromQuery] EmpregoQuery query,
+        CancellationToken ct) =>
+        Responder(await emprego.ObterAsync(cbo, query, ct));
+}

@@ -1,0 +1,23 @@
+# PostgreSQL local para desenvolvimento.
+# Subir:  docker compose up -d      Parar:  docker compose down
+# A senha abaixo é só para a máquina local; em produção use variáveis de ambiente.
+# Porta 5433 no Windows porque a 5432 já é usada pelo PostgreSQL instalado na máquina.
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: chatbot-postgres
+    environment:
+      POSTGRES_DB: chatbot
+      POSTGRES_USER: chatbot
+      POSTGRES_PASSWORD: chatbot_dev
+    ports:
+      - "5433:5432"
+    volumes:
+      - dados-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatbot -d chatbot"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  dados-postgres:

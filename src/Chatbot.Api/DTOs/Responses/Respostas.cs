@@ -1,0 +1,51 @@
+namespace Chatbot.Api.DTOs.Responses;
+
+// Contratos de saída da API (viram JSON em camelCase).
+
+public sealed record MunicipioDto(string Codigo, string Nome, string Uf);
+
+public sealed record OcupacaoDto(string CboFamilia, string Nome);
+
+/// <summary>Resultado da busca de ocupação: a família CBO e o título que casou com o texto digitado.</summary>
+public sealed record OcupacaoBuscaDto(string CboFamilia, string Nome, string TituloEncontrado);
+
+public sealed record PontoSerieDto(int Ano, decimal Valor);
+
+public sealed record SerieDto(string Nome, string Unidade, IReadOnlyList<PontoSerieDto> Pontos);
+
+public sealed record IndicadorDto(
+    string Codigo,
+    string Nome,
+    decimal? Valor,
+    string Unidade,
+    string Status,
+    string? Interpretacao,
+    string Fonte);
+
+public sealed record FonteDto(
+    string Nome,
+    string Periodo,
+    DateTimeOffset ConsultadoEm,
+    bool DoCache);
+
+public sealed record SugestaoDto(
+    string Motivo,
+    IReadOnlyList<string> DadosDisponiveis,
+    string ModeloPergunta);
+
+public sealed record PerfilMunicipioResponse(
+    MunicipioDto Municipio,
+    IReadOnlyList<IndicadorDto> Indicadores,
+    IReadOnlyList<SerieDto> Series,
+    IReadOnlyList<FonteDto> Fontes,
+    IReadOnlyList<string> Avisos);
+
+public sealed record EmpregoOcupacaoResponse(
+    OcupacaoDto Ocupacao,
+    MunicipioDto Municipio,
+    bool DadosSuficientes,
+    IReadOnlyList<IndicadorDto> Indicadores,
+    IReadOnlyList<SerieDto> Series,
+    IReadOnlyList<FonteDto> Fontes,
+    IReadOnlyList<string> Avisos,
+    SugestaoDto? Sugestao);

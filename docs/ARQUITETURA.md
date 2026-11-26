@@ -1,0 +1,416 @@
+# Arquitetura — "Vale a pena?"
+
+> Documento de decisões. Complementa o [ESTUDO.md](ESTUDO.md) (pesquisa e
+> oportunidade). Atualizado em 26/11/2026. Itens marcados com ❓ ainda precisam
+> de decisão.
+
+## 1. Resumo das decisões
+
+| Tema | Decisão | Por quê |
+|---|---|---|
+| Tipo de sistema | **Agente com ferramentas (tool use)**, não RAG clássico | Os dados são números de APIs; a IA pede os dados, o código calcula, a IA explica |
+| Plataforma | **.NET 10, ASP.NET Core Web API** | Já é o projeto atual; bom para POO |
+| Estilo de API | **REST** (`/api/v1/...`), JSON, erros em `ProblemDetails` | Padrão de mercado, fácil de testar e documentar |
+| Fontes de dados (MVP) | **DataViva + SIDRA/IBGE** (+ IBGE Localidades para códigos de cidade) | Gratuitas, sem chave, testadas |
+| Banco / cache | **PostgreSQL** (cache + tabelas de apoio) com memória (L1) na frente | Ver seção 5 |
+| Acesso ao banco | **EF Core + Npgsql** (migrations) | Padrão .NET, versiona o esquema |
+| IA | Interface `IModeloLinguagem` com **dois provedores trocáveis por configuração**: **Ollama local** (desenvolvimento, grátis) e **API da Anthropic** (demo pública) — ver seção 8.1 | Começar sem custo e sem prender o código a um fornecedor |
+| Fluxo da IA | **Fluxo fixo em 2 chamadas** (extrair → código calcula → redigir), não loop livre | Modelos locais pequenos erram em loops de ferramentas |
+| Modelo de IA | Local: **`qwen3.5:4b` com raciocínio desligado (`think: false`)**, que venceu o teste da seção 8.1. Nuvem: ❓ definir na fase 6 (ver seção 8) | Maior impacto no custo e na velocidade |
+| Testes | **xUnit + NSubstitute**, TDD (teste antes do código), JSON reais salvos como *fixtures* | Testes rápidos, sem internet e sem gastar IA |
+| Conversa | **Sem estado no servidor** no MVP (o front manda as últimas 3 mensagens, se houver) | Menos tabelas e menos tokens por pergunta |
+
+Por que não usar um agente hospedado (Managed Agents da Anthropic): ele roda o
+loop e um contêiner na nuvem da Anthropic e cobra tempo de sessão além dos
+tokens. Aqui as ferramentas são código C# nosso, então hospedar o loop na API
+é mais simples e mais barato.
+
+## 2. Estrutura de pastas
+
+O `chatbot.csproj` hoje está na raiz. Um projeto de testes não pode ficar dentro
+da pasta do projeto principal (o .NET compilaria os testes junto), então a
+solução passa a ter `src/` e `tests/`:
+
+```
+chatbot/
+├─ chatbot.slnx
+├─ CLAUDE.md                        regras do projeto para o Claude Code
+├─ docker-compose.yml               PostgreSQL local
+├─ docs/
+│  ├─ ESTUDO.md
+│  └─ ARQUITETURA.md
+├─ src/
+│  └─ Chatbot.Api/
+│     ├─ Program.cs                 composição: DI, cache, rate limit, OpenAPI
+│     ├─ Controllers/               só recebe HTTP, valida, chama Service, devolve DTO
+│     │  ├─ ChatController.cs
+│     │  ├─ MunicipiosController.cs
+│     │  ├─ OcupacoesController.cs
+│     │  └─ AnalisesController.cs
+│     ├─ DTOs/                      contratos da API (o que entra e sai em JSON)
+│     │  ├─ Requests/
+│     │  └─ Responses/
+│     ├─ Models/                    domínio: regras e objetos de valor, sem HTTP nem banco
+│     │  ├─ Municipio.cs, Ocupacao.cs, SerieTemporal.cs
+│     │  ├─ Indicador.cs, Veredito.cs, ResultadoFonte.cs
+│     │  └─ Enums/                  NivelVeredito, Confianca, StatusDado
+│     ├─ Services/                  casos de uso: orquestram fontes + domínio
+│     │  ├─ AnaliseCarreiraService.cs
+│     │  ├─ ResolucaoEntidadesService.cs
+│     │  └─ Analise/                CalculadoraIndicadores, IAvaliador, AvaliadorCarreira
+│     ├─ Integrations/              clientes HTTP das APIs externas (1 pasta por fonte)
+│     │  ├─ DataViva/               IFonteEmprego, DataVivaClient, modelos do JSON deles
+│     │  ├─ Sidra/                  IFonteDemografia, SidraClient
+│     │  └─ Cache/                  decorators com cache (ver seção 5)
+│     ├─ Agent/                     a parte de IA
+│     │  ├─ IAgente.cs, AgenteClaude.cs   loop de tool use
+│     │  ├─ Ferramentas/            IFerramenta + 1 classe por ferramenta
+│     │  └─ Prompts/                prompt de sistema (arquivo .md versionado)
+│     ├─ Data/                      EF Core
+│     │  ├─ AppDbContext.cs
+│     │  ├─ Entities/               tabelas (CacheConsulta, MunicipioRef, OcupacaoRef, UsoIa)
+│     │  ├─ Repositories/
+│     │  └─ Migrations/
+│     └─ Configuration/             classes de Options (DataVivaOptions, IaOptions…)
+└─ tests/
+   └─ Chatbot.Tests/
+      ├─ Models/                    regras puras (CAGR, veredito)
+      ├─ Services/                  com fontes falsas (NSubstitute)
+      ├─ Integrations/              clientes HTTP com respostas salvas
+      ├─ Agent/                     loop do agente com IA falsa
+      ├─ Api/                       endpoints com WebApplicationFactory
+      └─ Fixtures/                  JSON reais do DataViva/SIDRA salvos
+```
+
+**Regra de dependência**: `Controllers → Services → (Models, Integrations, Data)`.
+`Models` não depende de ninguém. O `Agent` usa os mesmos `Services` que os
+controllers, ou seja, **a IA chama exatamente a mesma lógica que a API REST**.
+
+**DTO × Model × Entity** (são três coisas diferentes):
+- **DTO**: formato público do JSON. Pode mudar para agradar o front.
+- **Model**: a regra de negócio (ex.: `SerieTemporal.CalcularCagr()`).
+- **Entity**: a linha da tabela no Postgres.
+
+## 3. Fluxo de uma pergunta
+
+```
+POST /api/v1/chat { "pergunta": "Vale a pena ser técnico de enfermagem em Juiz de Fora?" }
+  │
+  ▼ ChatController ──► IAgente.ResponderAsync()
+                         │ 1. envia pergunta + lista de ferramentas ao Claude
+                         │ 2. Claude pede: buscar_ocupacao("técnico de enfermagem")
+                         │      → ResolucaoEntidadesService → Postgres (busca aproximada) → CBO 3222
+                         │ 3. Claude pede: buscar_municipio("Juiz de Fora") → 3136702
+                         │ 4. Claude pede: analisar_carreira(3222, 3136702)
+                         │      → AnaliseCarreiraService
+                         │          → IFonteEmprego (cache → DataViva)
+                         │          → IFonteDemografia (cache → SIDRA)
+                         │          → CalculadoraIndicadores → AvaliadorCarreira → Veredito
+                         │      ← resumo compacto (indicadores + veredito, sem séries brutas)
+                         │ 5. Claude escreve a resposta em linguagem simples
+                         ▼
+ChatResponse { resposta, veredito, indicadores, fontes, dadosSuficientes, sugestao }
+```
+
+## 4. API REST (v1)
+
+| Método | Rota | Usa IA? | Fase |
+|---|---|---|---|
+| GET | `/api/v1/municipios?busca=juiz de fora` | Não | 0 |
+| GET | `/api/v1/ocupacoes?busca=enfermagem` | Não | 0 |
+| GET | `/api/v1/municipios/{codigoIbge}/perfil` | Não | 0 |
+| GET | `/api/v1/ocupacoes/{cbo}/analise?municipio={codigoIbge}&anos=5` | Não | 1 |
+| POST | `/api/v1/chat` | **Sim** | 2 |
+| GET | `/api/v1/setores/{cnae}/analise?municipio=` | Não | 4 |
+| GET | `/api/v1/empresas/{cnpj}/analise` | Não | 4 |
+| GET | `/health` | — | 0 |
+
+Convenções:
+- Substantivos no plural, `GET` para leitura (pode usar cache HTTP), `POST` só no chat.
+- **Falta de dados não é erro**: devolve `200` com `dadosSuficientes: false` e uma `sugestao`.
+- `400` (entrada inválida) e `404` (cidade/ocupação inexistente) usam `ProblemDetails`.
+- `429` quando o limite de requisições estourar; `503` quando uma fonte externa cair e não houver cache.
+- Documentação automática via OpenAPI (já existe no projeto) + uma interface visual (Scalar) para demonstrar no portfólio.
+
+Os endpoints **sem IA** são os mais importantes: dá para testar e mostrar tudo
+sem gastar nada, e o front pode exibir a análise mesmo que a IA esteja desligada.
+
+## 5. PostgreSQL e cache
+
+PostgreSQL é uma boa escolha: é gratuito, aparece muito em vaga de emprego, tem
+`jsonb` (guarda a resposta da API como veio) e a extensão `pg_trgm` (busca
+aproximada de texto: "tecnico enfermagem" encontra "Técnico de enfermagem"
+**sem gastar IA**).
+
+### Tabelas
+
+| Tabela | Conteúdo | Para quê |
+|---|---|---|
+| `cache_consulta` | `chave` (PK), `fonte`, `payload` jsonb, `criado_em`, `expira_em` | Respostas das APIs externas |
+| `municipio_ref` | código IBGE, nome, UF, nome normalizado (sem acento) | Resolver nome → código sem chamar API |
+| `ocupacao_ref` | família CBO, nome, sinônimos | Resolver nome → CBO com `pg_trgm` |
+| `uso_ia` | data, tokens de entrada/saída, modelo, custo estimado | Acompanhar e **limitar** o gasto diário |
+
+`municipio_ref` e `ocupacao_ref` são carregadas uma vez na inicialização (seed)
+a partir do IBGE Localidades e dos metadados do DataViva.
+
+### Duas camadas de cache, com o padrão Decorator
+
+```
+AnaliseCarreiraService
+   └─ IFonteEmprego
+        └─ FonteEmpregoComCache   (Decorator: memória → Postgres → API)
+             └─ DataVivaClient    (só HTTP, não sabe que existe cache)
+```
+
+- **L1, memória** (`IMemoryCache`): respostas repetidas em milissegundos.
+- **L2, Postgres**: sobrevive a reinícios do servidor.
+- **Validade por tipo de dado** (configurável):
+
+| Dado | Muda com que frequência | Validade do cache |
+|---|---|---|
+| RAIS (emprego anual) | 1× por ano | 30 dias |
+| População/PIB (SIDRA) | 1× por ano | 90 dias |
+| Metadados (CBO, CNAE, municípios) | Quase nunca | 180 dias |
+| CNPJ (fase 4) | Pode mudar | 7 dias |
+| Resposta do chat para a mesma pergunta normalizada | — | 24 h |
+
+Se a fonte externa cair, o sistema serve o cache **vencido** e avisa
+"dados de cache de DD/MM", em vez de dar erro.
+
+Desenvolvimento: Postgres via `docker-compose.yml`. Senhas ficam em
+`dotnet user-secrets`, nunca no repositório.
+
+## 6. DTOs (contratos da API)
+
+Tudo como `record` (imutável, comparação por valor, pouco código).
+
+### Requests
+
+```csharp
+public record ChatRequest(
+    string Pergunta,                         // obrigatório, 3 a 500 caracteres
+    IReadOnlyList<MensagemDto>? Historico);  // opcional, no máximo 3 mensagens
+
+public record MensagemDto(string Papel, string Texto);   // "usuario" | "assistente"
+
+public record AnaliseCarreiraQuery(          // vem da query string
+    string Municipio,                        // código IBGE de 7 dígitos
+    int Anos = 5);                           // 2 a 15
+```
+
+### Responses
+
+```csharp
+public record ChatResponse(
+    string Resposta,                         // texto em linguagem simples
+    bool DadosSuficientes,
+    VereditoDto? Veredito,
+    IReadOnlyList<IndicadorDto> Indicadores,
+    IReadOnlyList<FonteDto> Fontes,
+    SugestaoDto? Sugestao);                  // preenchido quando DadosSuficientes = false
+
+public record AnaliseCarreiraResponse(
+    OcupacaoDto Ocupacao,
+    MunicipioDto Municipio,
+    VereditoDto Veredito,
+    IReadOnlyList<IndicadorDto> Indicadores,
+    IReadOnlyList<SerieDto> Series,          // para gráficos no front
+    IReadOnlyList<FonteDto> Fontes,
+    IReadOnlyList<string> Avisos);           // "RAIS cobre só emprego formal", etc.
+
+public record VereditoDto(
+    string Nivel,                            // "verde" | "amarelo" | "vermelho"
+    string Rotulo,                           // "Boa aposta" | "Depende" | "Cuidado"
+    int Pontos,
+    string Confianca,                        // "alta" | "media" | "baixa"
+    IReadOnlyList<string> Motivos);          // frases curtas que explicam a nota
+
+public record IndicadorDto(
+    string Codigo,                           // "cagr_emprego_local"
+    string Nome,                             // "Crescimento do emprego (5 anos)"
+    decimal? Valor,
+    string Unidade,                          // "%", "R$", "pessoas", "indice"
+    string Status,                           // "ok" | "parcial" | "sem_dado"
+    string? Interpretacao,                   // "crescendo acima da média do Brasil"
+    string Fonte);
+
+public record SerieDto(string Nome, string Unidade, IReadOnlyList<PontoSerieDto> Pontos);
+public record PontoSerieDto(int Ano, decimal Valor);
+
+public record MunicipioDto(string Codigo, string Nome, string Uf);
+public record OcupacaoDto(string CboFamilia, string Nome);
+
+public record FonteDto(
+    string Nome,                             // "RAIS via DataViva"
+    string Referencia,                       // endpoint ou tabela SIDRA
+    string Periodo,                          // "2020–2025"
+    DateTimeOffset ConsultadoEm,
+    bool DoCache);
+
+public record SugestaoDto(
+    string Motivo,                           // por que não deu para responder
+    IReadOnlyList<string> DadosDisponiveis,  // o que dá para mostrar
+    string ModeloPergunta);                  // "Como está o emprego de [ocupação] em [cidade]?"
+```
+
+## 7. Testes (TDD)
+
+Ordem de escrita: **teste vermelho → código mínimo → refatora**, de dentro para fora:
+
+| # | Camada | Exemplos de testes | Depende de |
+|---|---|---|---|
+| 1 | `Models` | CAGR de 100→121 em 2 anos = 10%; série com zero não quebra; veredito 🟢 com pontos ≥ 3; volume < 50 baixa a confiança | Nada |
+| 2 | DTOs/validação | Pergunta vazia → 400; município com 6 dígitos → 400; `Anos` fora de 2..15 → 400 | Nada |
+| 3 | `Integrations` | `DataVivaClient` converte o JSON salvo em `SerieTemporal`; resposta `{}` vira `sem_dado`; timeout vira `ResultadoFonte.Falha` | Fixtures JSON + `HttpMessageHandler` falso |
+| 4 | Cache (Decorator) | 2ª chamada não toca na API; cache vencido é usado se a API cair | Fakes |
+| 5 | `Services` | Análise completa com fontes falsas; falta de RAIS → `DadosSuficientes = false` + sugestão | NSubstitute |
+| 6 | `Agent` | Loop para após 5 voltas; ferramenta com erro devolve `is_error`; número que não veio de ferramenta não aparece | IA falsa (interface `IAgente`/cliente simulado) |
+| 7 | API | `GET /ocupacoes/3222/analise?municipio=3136702` → 200 com JSON no formato do DTO | `WebApplicationFactory` |
+
+Nenhum teste chama a internet nem a IA de verdade. Testes de integração com
+Postgres real (Testcontainers) ficam opcionais, para depois.
+
+## 8. Custo: onde está e como cortar
+
+**Gratuito:** DataViva, SIDRA, IBGE, BrasilAPI, PostgreSQL, .NET, GitHub Actions
+(para rodar os testes). **O único custo real é a IA.**
+
+### Estimativa por pergunta
+
+Cerca de 3 chamadas ao modelo, ~10 mil tokens de entrada e ~1 mil de saída no
+total (estimativa grosseira, precisa ser medida):
+
+| Modelo | Preço (entrada / saída por 1M tokens) | Custo aprox. por pergunta | 1.000 perguntas |
+|---|---|---|---|
+| Claude Opus 5.5 (`claude-opus-5-5`) | US$ 4 / US$ 20 | ~US$ 0,06 | ~US$ 60 |
+| Claude Sonnet 5.5 (`claude-sonnet-5-5`) | US$ 2 / US$ 10 | ~US$ 0,03 | ~US$ 30 |
+| Claude Haiku 5.5 (`claude-haiku-5-5`) | US$ 0,10 / US$ 0,50 | ~US$ 0,0015 | ~US$ 1,50 |
+
+❓ **Decisão pendente:** qual modelo usar. O modelo fica em `appsettings.json`
+(`Ia:Modelo`), então dá para trocar sem mexer no código e comparar a qualidade
+com as mesmas perguntas de teste.
+
+### Medidas para baixar o custo (já previstas na arquitetura)
+
+1. **Endpoints sem IA** para tudo que é cálculo. A IA só entra no `/chat`.
+2. **Resolver nomes no Postgres** (`pg_trgm`) antes de perguntar à IA, o que economiza voltas do loop.
+3. **Mandar à IA só o resumo** (indicadores + veredito), nunca a série inteira de 20 anos.
+4. **Limites**: no máximo 5 voltas por pergunta, `MaxTokens` controlado, esforço de raciocínio baixo (`Effort.Low`), pergunta com até 500 caracteres.
+5. **Cache de resposta** para perguntas iguais (normalizadas) por 24 h.
+6. **Prompt caching** no prompt de sistema e nas ferramentas, que se repetem em toda chamada (só funciona a partir de um tamanho mínimo de prompt; conferir com `CacheReadInputTokens`).
+7. **Rate limit** por IP (middleware nativo do ASP.NET): ex. 10 perguntas/hora. Protege contra abuso quando o link estiver público no portfólio.
+8. **Teto diário de gasto**: a tabela `uso_ia` soma os tokens do dia. Passou do limite, o chat responde em "modo econômico" (devolve a análise estruturada sem texto da IA).
+
+### 8.1 IA local com Ollama (decidido em 26/11/2026)
+
+Começamos com IA local, de graça. Teste feito no notebook do projeto (Ryzen 7
+5700U, 17,8 GB de RAM utilizável, sem GPU dedicada) com `qwen2.5-coder:7b`
+(Q4_K_M, 4,7 GB):
+
+| Tarefa | Resultado | Tempo |
+|---|---|---|
+| Entender a pergunta (achar ocupação e cidade) | ✅ Acertou as duas, **mas devolveu como texto**, não no campo `tool_calls` | ~29 s |
+| Explicar os números em português | ✅ Usou só os números dados. ⚠️ Exagerou ("significativamente acima" para 8%) e esqueceu o aviso da RAIS | ~24 s |
+| Velocidade | ~5 tokens/s (só CPU) | ~50 s por pergunta |
+
+**Conclusões que mudam o desenho:**
+1. **Fluxo fixo em vez de loop livre.** Modelo pequeno não é confiável para
+   decidir sozinho várias chamadas de ferramenta. Então:
+   - **Chamada 1, extrair:** a IA devolve um JSON validado por esquema
+     (`{intencao, ocupacao, municipio, anos}`), usando o parâmetro `format` do
+     Ollama (saída estruturada). Funciona bem mesmo em modelo pequeno.
+   - **Código C#:** resolve nomes (Postgres), busca dados e calcula o veredito.
+   - **Chamada 2, redigir:** a IA explica o resultado.
+2. **Avisos obrigatórios são colados pelo código**, não pedidos à IA (fonte,
+   "só emprego formal", "não é recomendação de investimento").
+3. **Validação da resposta:** o código confere se todo número no texto da IA
+   existe nos indicadores. Se não existir, usa um texto padrão montado por
+   template.
+4. **Modelo local escolhido: `qwen3.5:4b`.** Comparação feita com o fluxo novo
+   (extração com esquema JSON + redação), `temperature: 0`, modelo já carregado:
+
+   | Teste | `qwen2.5-coder:7b` | `qwen3.5:4b` (`think: false`) |
+   |---|---|---|
+   | Velocidade | 3,5–4,2 tok/s | **7,0 tok/s** |
+   | Extrair "técnico de enfermagem em Juiz de Fora" | ✅ 16 s | ✅ **10 s** |
+   | Extrair "moço do caixa… em BH… últimos 10 anos" | ⚠️ "caixa", "BH" (não expandiu) | ✅ "Caixeiro", **"Belo Horizonte"**, 10 anos |
+   | Pergunta fora do escopo (bolo de cenoura) | ✅ | ✅ |
+   | Redação | ❌ Confundiu ("a confiança média é verde"), omitiu o Brasil e a fonte | ✅ Correta, comparou com o Brasil e citou a fonte. ⚠️ Leve exagero ("crescimento acelerado") |
+   | Tempo total por pergunta | ~44 s | **~34 s** |
+
+   Observações: o nome da ocupação ainda chega informal ("Caixeiro" em vez de
+   "Operador de caixa", CBO 4211), então a busca aproximada no Postgres com
+   sinônimos continua necessária. O `qwen3.5:4b` tem raciocínio (thinking), que
+   deve ficar **desligado** para manter a velocidade. Evitar `qwen3.8:27b`, que
+   não cabe com folga na RAM junto com Postgres e IDE, e os modelos `:cloud`,
+   que rodam nos servidores do Ollama (não são locais).
+5. **IA local serve para desenvolver, não para a demo pública**: depende do PC
+   ligado e de ~50 s por resposta. Para o portfólio online, trocar o provedor
+   para a API da Anthropic só na configuração (`Ia:Provedor`).
+
+```
+IModeloLinguagem                     ← Services e Agent dependem só disto
+ ├─ OllamaModeloLinguagem           (HTTP para localhost:11434/api/chat)
+ └─ AnthropicModeloLinguagem        (SDK oficial `Anthropic`)
+
+appsettings.Development.json → "Ia": { "Provedor": "Ollama", "Modelo": "qwen3.5:4b", "Raciocinio": false }
+appsettings.Production.json  → "Ia": { "Provedor": "Anthropic", "Modelo": "..." }
+```
+
+Isso também facilita os testes: nos testes entra um `IModeloLinguagem` falso.
+
+Hospedagem: Postgres e .NET têm planos gratuitos em vários provedores. Escolher
+na hora do deploy (fase 6), porque esses planos mudam com frequência.
+
+## 9. Outras melhorias incluídas
+
+| Melhoria | Como | Ganho |
+|---|---|---|
+| Resiliência nas chamadas HTTP | `Microsoft.Extensions.Http.Resilience` (retry, timeout, circuit breaker) | DataViva instável não derruba o chat |
+| Configuração tipada | Options pattern + `user-secrets` para a chave da IA | Nada sensível no Git |
+| Erros padronizados | `ProblemDetails` | Front trata erros de um jeito só |
+| Health check | `/health` verificando Postgres e DataViva | Mostra maturidade no portfólio |
+| Log de uso da IA | Tokens e custo por requisição na tabela `uso_ia` | Saber quanto cada pergunta custa |
+| CI | GitHub Actions rodando `dotnet test` a cada push | Selo "build passing" no README |
+| Aviso legal | Rodapé fixo: "análise educativa, não é recomendação de investimento"; não exibir sócios de CNPJ (LGPD) | Segurança jurídica |
+
+## 10. Plano de execução
+
+| Fase | Entregas | Pronto quando |
+|---|---|---|
+| **0 — Base** ✅ | Reorganizar em `src/` + `tests/`; Docker Postgres; EF Core + migrations; `municipio_ref`/`ocupacao_ref`; clientes DataViva e SIDRA com cache; endpoints de busca e perfil | ✅ Concluída em 26/11/2026 — ver seção 11 |
+| **1 — Cérebro** | `SerieTemporal`, `CalculadoraIndicadores`, `AvaliadorCarreira`, `AnaliseCarreiraService`, endpoint de análise | `GET /ocupacoes/{cbo}/analise` devolve veredito testado |
+| **2 — Agente** | `IModeloLinguagem` + `OllamaModeloLinguagem`, fluxo extrair → calcular → redigir, validação de números, resposta "sem dados" | `POST /chat` responde perguntas livres com IA local |
+| 2b — Nuvem | `AnthropicModeloLinguagem` + limites de custo | Mesmo chat trocando só a configuração |
+| 3 — Educação | INEP → Postgres; tabela curso→CBO | "Muita gente se formando?" |
+| 4 — Negócio | BrasilAPI, `AvaliadorSetor` | Análise por CNAE/CNPJ |
+| 5 — Agora | CAGED mensal | "Está contratando nos últimos 12 meses?" |
+| 6 — Vitrine | Front com gráficos, ~30 perguntas de avaliação, deploy, CI | Link no portfólio |
+
+## 11. Registro da Fase 0 (26/11/2026)
+
+**Entregue:** 116 testes automatizados (Models, validação de DTOs, clientes HTTP com
+respostas reais salvas, cache, repositório, services e endpoints ponta a ponta).
+
+| Endpoint | Exemplo real |
+|---|---|
+| `GET /api/v1/municipios?busca=juiz de fora` | Juiz de Fora, 3136702 |
+| `GET /api/v1/ocupacoes?busca=tecnico enfermagem` | Família 3222, "Técnico de enfermagem" |
+| `GET /api/v1/ocupacoes/3222/emprego?municipio=3136702&anos=5` | 5.958 empregos (2025), +4,9%/ano, R$ 3.448,52, 112,6% da média da cidade |
+| `GET /api/v1/municipios/3106200/perfil` | BH: 2.415.451 hab., 1.646.272 empregos formais |
+| `GET /health` | `Healthy` |
+
+**Medições:** 1ª consulta ~1,7 s (vai ao DataViva/IBGE); repetida ~9 ms (cache).
+Carga inicial: 5.571 municípios (IBGE) e 2.694 ocupações CBO (DataViva).
+
+**Ajustes em relação ao plano:**
+- PostgreSQL do Docker na porta **5433**, porque a 5432 já tem um PostgreSQL 18 instalado no Windows.
+- Busca de nomes usa texto normalizado + "todas as palavras contidas". A tolerância a erro de
+  digitação (`pg_trgm`) fica para quando houver necessidade.
+- Os services rodam as consultas às fontes **em sequência**: os decorators de cache
+  compartilham o mesmo `DbContext`, que não aceita uso paralelo.
+
+**Achado para a Fase 1:** cidades pequenas geram números enganosos. Ex.: analistas de TI
+(2124) em Serra do Salitre (MG) têm 5 empregos e "+20,1% ao ano". A regra de **volume mínimo**
+(confiança baixa abaixo de ~50 vínculos, e comparar com a UF) é obrigatória no avaliador.

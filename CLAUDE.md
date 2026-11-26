@@ -1,0 +1,49 @@
+# Vale a pena? — chatbot de mercado de trabalho
+
+Agente de IA (.NET 10, ASP.NET Core Web API) que busca dados públicos (DataViva/RAIS,
+SIDRA/IBGE) e traduz para linguagem simples: se uma profissão, cidade ou setor
+"vale a pena". Projeto de portfólio (curso de POO, Senac). Decisões completas em
+docs/ARQUITETURA.md; pesquisa em docs/ESTUDO.md.
+
+## Comandos
+- Banco: `docker compose up -d` (PostgreSQL na porta **5433**; a 5432 é do Postgres instalado no Windows)
+- API: `dotnet run --project src/Chatbot.Api --launch-profile http` → http://localhost:5029
+  (documentação interativa em `/scalar`; na 1ª execução aplica migrations e carrega municípios/ocupações)
+- Testes: `dotnet test`
+- Nova migration: `dotnet ef migrations add <Nome> --project src/Chatbot.Api --output-dir Data/Migrations`
+
+## Particularidades das fontes
+- DataViva usa o código de município com **6 dígitos** (IBGE sem dígito verificador): `Municipio.CodigoDataViva`.
+- `raisEvolucao` responde em Server-Sent Events (`data: {...}` por ano); `remun / vinc` = salário médio mensal.
+- População do SIDRA (tabela 6579) não tem 2022–2023 (ano do Censo); o CAGR usa a distância real em anos.
+- RAIS por família CBO (4 dígitos), não por ocupação (6 dígitos).
+
+## Regras de domínio (não negociáveis)
+- **A IA nunca calcula nem inventa números.** Indicadores e veredito são calculados em C#
+  (`Models`/`Services`); a IA só escolhe ferramentas e redige a explicação.
+- Falta de dados **não é erro**: responder `200` com `dadosSuficientes: false` + `SugestaoDto`
+  (o que falta, o que existe, modelo de pergunta).
+- Toda resposta cita as fontes (`FonteDto`) e avisa que a RAIS cobre só emprego formal.
+- Análise de CNPJ é sobre o **setor/mercado**, nunca "invista nesta empresa".
+  Não exibir sócios (QSA), por causa da LGPD.
+
+## Arquitetura
+- Pastas: `Controllers → Services → (Models, Integrations, Data)`; `Agent/` usa os mesmos Services.
+  `Models` não depende de HTTP nem de banco.
+- DTOs são `record` em `DTOs/Requests` e `DTOs/Responses`; Entities (EF Core) ficam em `Data/Entities`.
+- Cada fonte externa fica atrás de uma interface (`IFonteEmprego`, `IFonteDemografia`…).
+  O cache é um Decorator (memória → PostgreSQL → API) e o cliente HTTP não sabe que há cache.
+- PostgreSQL via EF Core + Npgsql. Busca de nomes: texto normalizado (sem acento) + todas as palavras contidas.
+- Serviços devolvem `ResultadoServico<T>` (Ok / NaoEncontrado → 404 / Indisponivel → 503); erros em ProblemDetails.
+- IA atrás de `IModeloLinguagem`. Provedor em `Ia:Provedor`: `Ollama` (local, desenvolvimento)
+  ou `Anthropic` (SDK oficial, demo pública). O modelo vem de `Ia:Modelo`.
+- Fluxo fixo em 2 chamadas: extrair JSON validado por esquema → C# calcula → IA redige.
+  Avisos obrigatórios são colados pelo código; números do texto da IA são conferidos.
+- Chaves de API ficam em `user-secrets`, nunca no Git.
+
+## Como trabalhar
+- **TDD**: escrever o teste primeiro (xUnit + NSubstitute), depois o código.
+- Testes nunca chamam a internet nem a IA real: usar JSON salvos em `tests/Chatbot.Tests/Fixtures`.
+- Rodar os testes: `dotnet test`
+- Código e nomes de domínio em português (`Municipio`, `SerieTemporal`, `Veredito`);
+  termos técnicos de .NET ficam em inglês (`Controller`, `Service`, `Repository`).

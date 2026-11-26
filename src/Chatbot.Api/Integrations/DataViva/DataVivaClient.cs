@@ -1,0 +1,89 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Chatbot.Api.Models;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Chatbot.Api.Integrations.DataViva;
+
+/// <summary>
+/// Cliente da API do DataViva (api.dataviva.info). Os dados de emprego são a RAIS
+/// do Ministério do Trabalho, desde 2006.
+/// </summary>
+public sealed class DataVivaClient(HttpClient http, TimeProvider relogio, ILogger<DataVivaClient>? logger = null)
+    : ClienteHttpBase(http, relogio, (ILogger?)logger ?? NullLogger.Instance), IFonteEmprego, IFonteOcupacoes
+{
+    public const string NomeFonte = "RAIS (Ministério do Trabalho) via DataViva";
+
+    protected override string Fonte => NomeFonte;
+
+    public Task<ResultadoFonte<SerieEmprego>> ObterSerieOcupacaoAsync(
+        string cboFamilia, Municipio municipio, CancellationToken ct = default) =>
+        ConsultarAsync(
+            $"v1/chart_screen/raisEvolucao?nivel=municipio&loc={municipio.CodigoDataViva}&cbo={cboFamilia}&group_by=cbo",
+            corpo => ConverterSerie(corpo, "A RAIS não registra empregos formais dessa ocupação nesse município."),
+            ct);
+
+    public Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Municipio municipio, CancellationToken ct = default) =>
+        ConsultarAsync(
+            $"v1/chart_screen/raisEvolucao?nivel=municipio&loc={municipio.CodigoDataViva}&group_by=loc",
+            corpo => ConverterSerie(corpo, "A RAIS não tem dados de emprego formal para esse município."),
+            ct);
+
+    public Task<ResultadoFonte<IReadOnlyList<OcupacaoCatalogo>>> ListarOcupacoesAsync(CancellationToken ct = default) =>
+        ConsultarAsync("v1/metadados_ocupacao/traducao/pt", ConverterOcupacoes, ct);
+
+    /// <summary>
+    /// O endpoint responde em Server-Sent Events: uma linha <c>data: {"ano": 2024, "itens": [...]}</c> por ano.
+    /// </summary>
+    private ResultadoFonte<SerieEmprego> ConverterSerie(string corpo, string motivoSemDado)
+    {
+        var vinculos = new List<PontoSerie>();
+        var salarios = new List<PontoSerie>();
+
+        foreach (var linha in corpo.Split('\n'))
+        {
+            if (!linha.StartsWith("data:", StringComparison.Ordinal)) continue;
+
+            using var json = JsonDocument.Parse(linha["data:".Length..]);
+            if (!json.RootElement.TryGetProperty("ano", out var anoJson)) continue; // eventos "start"/"done"
+
+            decimal totalVinculos = 0, totalRemuneracao = 0;
+            foreach (var item in json.RootElement.GetProperty("itens").EnumerateArray())
+            {
+                totalVinculos += item.GetProperty("vinc").GetDecimal();
+                totalRemuneracao += item.GetProperty("remun").GetDecimal();
+            }
+
+            if (totalVinculos <= 0) continue;
+
+            var ano = anoJson.GetInt32();
+            vinculos.Add(new PontoSerie(ano, totalVinculos));
+            salarios.Add(new PontoSerie(ano, Math.Round(totalRemuneracao / totalVinculos, 2)));
+        }
+
+        if (vinculos.Count == 0) return SemDado<SerieEmprego>(motivoSemDado);
+
+        return Sucesso(new SerieEmprego(
+            new SerieTemporal("Empregos formais", "vínculos", vinculos),
+            new SerieTemporal("Salário médio mensal", "R$", salarios)));
+    }
+
+    private ResultadoFonte<IReadOnlyList<OcupacaoCatalogo>> ConverterOcupacoes(string corpo)
+    {
+        var itens = JsonSerializer.Deserialize<List<OcupacaoJson>>(corpo) ?? [];
+        IReadOnlyList<OcupacaoCatalogo> ocupacoes = itens
+            .Where(o => Ocupacao.FamiliaValida(o.CodigoFamilia))
+            .Select(o => new OcupacaoCatalogo(o.CodigoOcupacao, o.NomeOcupacao, o.CodigoFamilia, o.NomeFamilia))
+            .ToList();
+
+        return ocupacoes.Count == 0
+            ? SemDado<IReadOnlyList<OcupacaoCatalogo>>("O catálogo de ocupações veio vazio.")
+            : Sucesso(ocupacoes);
+    }
+
+    private sealed record OcupacaoJson(
+        [property: JsonPropertyName("cd_ocupacao")] string CodigoOcupacao,
+        [property: JsonPropertyName("ds_ocupacao")] string NomeOcupacao,
+        [property: JsonPropertyName("cd_familia")] string CodigoFamilia,
+        [property: JsonPropertyName("ds_familia")] string NomeFamilia);
+}

@@ -1,0 +1,62 @@
+using Chatbot.Api.Data;
+using Chatbot.Api.Integrations.DataViva;
+using Chatbot.Api.Integrations.Ibge;
+using Chatbot.Api.Integrations.Sidra;
+using Chatbot.Api.Models;
+using Chatbot.Api.Services;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+
+namespace Chatbot.Tests.Apoio;
+
+/// <summary>
+/// Sobe a API inteira em memória: banco InMemory, sem carga inicial automática e
+/// com as APIs externas respondendo a partir dos arquivos em Fixtures/.
+/// </summary>
+public sealed class ApiDeTeste : WebApplicationFactory<Program>
+{
+    private readonly string _nomeBanco = Guid.NewGuid().ToString();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<DbContextOptions<AppDbContext>>();
+            services.RemoveAll(typeof(IDbContextOptionsConfiguration<AppDbContext>));
+            services.AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase(_nomeBanco));
+
+            services.RemoveAll<IHostedService>();
+
+            services.AddHttpClient<DataVivaClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
+                ("cbo=3222", "dataviva_rais_evolucao_jf_3222.txt"),
+                ("cbo=2124", "dataviva_rais_evolucao_vazia.txt"),
+                ("group_by=loc", "dataviva_rais_evolucao_jf_total.txt")));
+            services.AddHttpClient<SidraClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
+                ("agregados/6579", "sidra_populacao_jf.json")));
+            services.AddHttpClient<IbgeLocalidadesClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
+                ("localidades/municipios", "ibge_municipios_amostra.json")));
+        });
+    }
+
+    /// <summary>Preenche as tabelas de referência como a carga inicial faria.</summary>
+    public async Task PopularReferenciasAsync()
+    {
+        using var escopo = Services.CreateScope();
+        var repositorio = escopo.ServiceProvider.GetRequiredService<IRepositorioReferencia>();
+        if ((await repositorio.ContarAsync()).Municipios > 0) return;
+
+        await escopo.ServiceProvider.GetRequiredService<CargaReferenciaService>().GarantirCargaAsync();
+        await repositorio.SalvarOcupacoesAsync(
+        [
+            new OcupacaoCatalogo("322205", "Técnico de enfermagem", "3222", "Técnicos e auxiliares de enfermagem"),
+            new OcupacaoCatalogo("212405", "Analista de desenvolvimento de sistemas", "2124", "Analistas de tecnologia da informação"),
+        ]);
+    }
+}

@@ -1,0 +1,66 @@
+event: start
+data: {"total": 20}
+
+event: year
+data: {"ano": 2006, "itens": []}
+
+event: year
+data: {"ano": 2007, "itens": []}
+
+event: year
+data: {"ano": 2008, "itens": []}
+
+event: year
+data: {"ano": 2009, "itens": []}
+
+event: year
+data: {"ano": 2010, "itens": []}
+
+event: year
+data: {"ano": 2011, "itens": []}
+
+event: year
+data: {"ano": 2012, "itens": []}
+
+event: year
+data: {"ano": 2013, "itens": []}
+
+event: year
+data: {"ano": 2014, "itens": []}
+
+event: year
+data: {"ano": 2015, "itens": []}
+
+event: year
+data: {"ano": 2016, "itens": []}
+
+event: year
+data: {"ano": 2017, "itens": []}
+
+event: year
+data: {"ano": 2018, "itens": []}
+
+event: year
+data: {"ano": 2019, "itens": []}
+
+event: year
+data: {"ano": 2020, "itens": []}
+
+event: year
+data: {"ano": 2021, "itens": []}
+
+event: year
+data: {"ano": 2022, "itens": []}
+
+event: year
+data: {"ano": 2023, "itens": []}
+
+event: year
+data: {"ano": 2024, "itens": []}
+
+event: year
+data: {"ano": 2025, "itens": []}
+
+event: done
+data: {}
+
