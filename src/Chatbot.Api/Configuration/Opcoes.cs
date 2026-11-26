@@ -10,6 +10,9 @@ public sealed class CacheOptions
 
     /// <summary>Estimativa de população muda 1× por ano.</summary>
     public int ValidadePopulacaoDias { get; init; } = 90;
+
+    /// <summary>IPCA sai todo mês, mas só usamos anos completos.</summary>
+    public int ValidadeInflacaoDias { get; init; } = 30;
 }
 
 /// <summary>Seção "Fontes" do appsettings: endereço e tempo limite de cada API externa.</summary>

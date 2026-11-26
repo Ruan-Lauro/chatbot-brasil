@@ -35,11 +35,16 @@ public sealed class ApiDeTeste : WebApplicationFactory<Program>
             services.RemoveAll<IHostedService>();
 
             services.AddHttpClient<DataVivaClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
+                ("nivel=estado&loc=31&cbo=3222", "dataviva_rais_evolucao_mg_3222.txt"),
+                ("nivel=estado&loc=31&group_by=loc", "dataviva_rais_evolucao_mg_total.txt"),
+                ("nivel=regiao&cbo=3222", "dataviva_rais_evolucao_brasil_3222.txt"),
+                ("nivel=regiao&group_by=loc", "dataviva_rais_evolucao_brasil_total.txt"),
                 ("cbo=3222", "dataviva_rais_evolucao_jf_3222.txt"),
                 ("cbo=2124", "dataviva_rais_evolucao_vazia.txt"),
                 ("group_by=loc", "dataviva_rais_evolucao_jf_total.txt")));
             services.AddHttpClient<SidraClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
-                ("agregados/6579", "sidra_populacao_jf.json")));
+                ("agregados/6579", "sidra_populacao_jf.json"),
+                ("agregados/1737", "sidra_ipca.json")));
             services.AddHttpClient<IbgeLocalidadesClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
                 ("localidades/municipios", "ibge_municipios_amostra.json")));
         });

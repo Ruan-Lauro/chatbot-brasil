@@ -6,6 +6,7 @@ using Chatbot.Api.Integrations.DataViva;
 using Chatbot.Api.Integrations.Ibge;
 using Chatbot.Api.Integrations.Sidra;
 using Chatbot.Api.Services;
+using Chatbot.Api.Services.Analise;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
@@ -54,6 +55,8 @@ builder.Services.AddScoped<IFonteEmprego>(sp => ActivatorUtilities.CreateInstanc
     sp, sp.GetRequiredService<DataVivaClient>()));
 builder.Services.AddScoped<IFonteDemografia>(sp => ActivatorUtilities.CreateInstance<FonteDemografiaComCache>(
     sp, sp.GetRequiredService<SidraClient>()));
+builder.Services.AddScoped<IFonteInflacao>(sp => ActivatorUtilities.CreateInstance<FonteInflacaoComCache>(
+    sp, sp.GetRequiredService<SidraClient>()));
 builder.Services.AddScoped<IFonteOcupacoes>(sp => sp.GetRequiredService<DataVivaClient>());
 builder.Services.AddScoped<IFonteMunicipios>(sp => sp.GetRequiredService<IbgeLocalidadesClient>());
 
@@ -62,12 +65,24 @@ builder.Services.AddScoped<CargaReferenciaService>();
 builder.Services.AddScoped<BuscaService>();
 builder.Services.AddScoped<PerfilMunicipioService>();
 builder.Services.AddScoped<EmpregoOcupacaoService>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("RegrasCarreira").Get<RegrasCarreira>() ?? new RegrasCarreira());
+builder.Services.AddSingleton<IAvaliador<DadosCarreira>, AvaliadorCarreira>();
+builder.Services.AddScoped<AnaliseCarreiraService>();
 builder.Services.AddHostedService<InicializacaoBancoHostedService>();
 
 // ---- API ----
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(o => o.AddDocumentTransformer((documento, _, _) =>
+{
+    documento.Info.Title = "Vale a pena? — API";
+    documento.Info.Version = "v1";
+    documento.Info.Description =
+        "Analisa se vale a pena trabalhar em uma profissão em uma cidade, com dados públicos " +
+        "(RAIS via DataViva e IBGE/SIDRA). Fluxo sugerido: busque o município e a ocupação para " +
+        "obter os códigos e depois chame a análise.";
+    return Task.CompletedTask;
+}));
 builder.Services.AddHealthChecks().AddCheck<BancoHealthCheck>("postgres");
 
 var app = builder.Build();
@@ -77,8 +92,13 @@ app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference(o => o.WithTitle("Vale a pena? — API"));
+    app.MapOpenApi();                                    // contrato em /openapi/v1.json
+    app.UseSwaggerUI(o =>                                // tela de testes em /swagger
+    {
+        o.SwaggerEndpoint("/openapi/v1.json", "Vale a pena? v1");
+        o.DocumentTitle = "Vale a pena? — Swagger";
+    });
+    app.MapScalarApiReference(o => o.WithTitle("Vale a pena? — API")); // alternativa em /scalar
 }
 
 app.UseHttpsRedirection();

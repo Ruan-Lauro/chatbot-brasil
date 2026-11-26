@@ -7,8 +7,24 @@ using Microsoft.AspNetCore.Mvc;
 namespace Chatbot.Api.Controllers;
 
 [Route("api/v1/ocupacoes")]
-public sealed class OcupacoesController(BuscaService busca, EmpregoOcupacaoService emprego) : ApiControllerBase
+public sealed class OcupacoesController(
+    BuscaService busca, EmpregoOcupacaoService emprego, AnaliseCarreiraService analise) : ApiControllerBase
 {
+    /// <summary>
+    /// "Vale a pena?": veredito (verde/amarelo/vermelho), confiança, motivos e indicadores
+    /// comparando a cidade com o estado e o Brasil, com salários corrigidos pela inflação.
+    /// </summary>
+    [HttpGet("{cbo}/analise")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<AnaliseCarreiraResponse>> Analise(
+        [FromRoute, RegularExpression(@"^\d{4}$", ErrorMessage = "A família CBO deve ter 4 dígitos.")] string cbo,
+        [FromQuery] EmpregoQuery query,
+        CancellationToken ct) =>
+        Responder(await analise.ObterAsync(cbo, query, ct));
+
     /// <summary>Busca a família CBO pelo nome da profissão.</summary>
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]

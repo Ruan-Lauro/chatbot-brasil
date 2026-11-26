@@ -1,5 +1,6 @@
 using Chatbot.Api.DTOs.Responses;
 using Chatbot.Api.Models;
+using Chatbot.Api.Models.Enums;
 
 namespace Chatbot.Api.Services;
 
@@ -24,6 +25,29 @@ public static class Mapeamento
 
     public static IndicadorDto Indicador(string codigo, string nome, decimal? valor, string unidade, string fonte) =>
         new(codigo, nome, valor, unidade, valor is null ? "sem_dado" : "ok", null, fonte);
+
+    public static IndicadorDto ParaDto(this Indicador i) =>
+        new(i.Codigo, i.Nome, i.Valor, i.Unidade, ParaTexto(i.Status), i.Interpretacao, i.Fonte, i.Pontos);
+
+    public static VereditoDto ParaDto(this Veredito v) =>
+        new(v.Nivel.ToString().ToLowerInvariant(), v.Rotulo, v.Pontos, v.Confianca.ToString().ToLowerInvariant(), v.Motivos);
+
+    public static string ParaTexto(StatusDado status) => status switch
+    {
+        StatusDado.Ok => "ok",
+        StatusDado.SemDado => "sem_dado",
+        _ => "erro",
+    };
+
+    /// <summary>Resposta padrão quando não há dado da ocupação na cidade: o que falta, o que existe e como perguntar.</summary>
+    public static SugestaoDto SugestaoOcupacaoSemDados(Ocupacao ocupacao, Municipio municipio, string motivo) => new(
+        motivo,
+        [
+            $"Perfil de {municipio.NomeCompleto}: população e total de empregos formais",
+            $"Emprego de {ocupacao.Nome.ToLowerInvariant()} em cidades maiores da região",
+            "Emprego de ocupações parecidas nesta cidade",
+        ],
+        "Como está o emprego de [ocupação] em [cidade] nos últimos [5] anos?");
 
     /// <summary>Taxa (0,0456) → percentual com uma casa (4,6).</summary>
     public static decimal? Percentual(decimal? taxa) => taxa is null ? null : Math.Round(taxa.Value * 100, 1);

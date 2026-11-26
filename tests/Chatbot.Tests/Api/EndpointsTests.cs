@@ -62,6 +62,32 @@ public class EndpointsTests : IClassFixture<ApiDeTeste>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Analise_da_carreira_com_dados_reais_salvos()
+    {
+        var resposta = await _http.GetFromJsonAsync<AnaliseCarreiraResponse>(
+            "/api/v1/ocupacoes/3222/analise?municipio=3136702&anos=5");
+
+        Assert.True(resposta!.DadosSuficientes);
+        Assert.NotNull(resposta.Veredito);
+        Assert.Equal("alta", resposta.Veredito.Confianca);
+        var indicadores = resposta.Indicadores.ToDictionary(i => i.Codigo);
+        Assert.Equal(4.9m, indicadores["crescimento_anual_emprego"].Valor);
+        Assert.Equal("ok", indicadores["quociente_locacional"].Status);
+        Assert.Equal("ok", indicadores["crescimento_real_salario"].Status);
+        Assert.Contains(resposta.Fontes, f => f.Nome.Contains("IPCA"));
+    }
+
+    [Fact]
+    public async Task Analise_sem_dados_e_200_sem_veredito()
+    {
+        var resposta = await _http.GetFromJsonAsync<AnaliseCarreiraResponse>("/api/v1/ocupacoes/2124/analise?municipio=3136702");
+
+        Assert.False(resposta!.DadosSuficientes);
+        Assert.Null(resposta.Veredito);
+        Assert.NotNull(resposta.Sugestao);
+    }
+
+    [Fact]
     public async Task Ocupacao_sem_dados_na_cidade_e_200_com_sugestao()
     {
         var resposta = await _http.GetAsync("/api/v1/ocupacoes/2124/emprego?municipio=3136702");
@@ -77,6 +103,7 @@ public class EndpointsTests : IClassFixture<ApiDeTeste>, IAsyncLifetime
     [InlineData("/api/v1/ocupacoes/322205/emprego?municipio=3136702")]
     [InlineData("/api/v1/ocupacoes/3222/emprego?municipio=3136702&anos=30")]
     [InlineData("/api/v1/municipios/313670/perfil")]
+    [InlineData("/api/v1/ocupacoes/3222/analise?municipio=31")]
     public async Task Parametros_invalidos_devolvem_400(string url)
     {
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync(url)).StatusCode);

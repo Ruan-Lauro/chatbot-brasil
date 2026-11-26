@@ -2,13 +2,14 @@
 
 Agente de IA (.NET 10, ASP.NET Core Web API) que busca dados públicos (DataViva/RAIS,
 SIDRA/IBGE) e traduz para linguagem simples: se uma profissão, cidade ou setor
-"vale a pena". Projeto de portfólio (curso de POO, Senac). Decisões completas em
-docs/ARQUITETURA.md; pesquisa em docs/ESTUDO.md.
+"vale a pena". Projeto de portfólio (curso de POO, Senac). Documentação em docs/:
+ARQUITETURA.md (camadas, padrões, diagramas), FASES.md (roteiro, dados e lógica),
+DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesquisa).
 
 ## Comandos
 - Banco: `docker compose up -d` (PostgreSQL na porta **5433**; a 5432 é do Postgres instalado no Windows)
 - API: `dotnet run --project src/Chatbot.Api --launch-profile http` → http://localhost:5029
-  (documentação interativa em `/scalar`; na 1ª execução aplica migrations e carrega municípios/ocupações)
+  (Swagger para testar em `/swagger`, alternativa em `/scalar`; na 1ª execução aplica migrations e carrega municípios/ocupações)
 - Testes: `dotnet test`
 - Nova migration: `dotnet ef migrations add <Nome> --project src/Chatbot.Api --output-dir Data/Migrations`
 
@@ -17,6 +18,9 @@ docs/ARQUITETURA.md; pesquisa em docs/ESTUDO.md.
 - `raisEvolucao` responde em Server-Sent Events (`data: {...}` por ano); `remun / vinc` = salário médio mensal.
 - População do SIDRA (tabela 6579) não tem 2022–2023 (ano do Censo); o CAGR usa a distância real em anos.
 - RAIS por família CBO (4 dígitos), não por ocupação (6 dígitos).
+- Estado no DataViva: `nivel=estado&loc=31` (código IBGE da UF). Brasil: `nivel=regiao` sem `loc` (soma das 5 regiões).
+- IPCA: SIDRA tabela 1737, variável 2266, mensal; usamos a média anual só de anos com 12 meses.
+- Regras do veredito ficam em `RegrasCarreira` (Services/Analise); a tabela de pontos está em docs/FASES.md.
 
 ## Regras de domínio (não negociáveis)
 - **A IA nunca calcula nem inventa números.** Indicadores e veredito são calculados em C#

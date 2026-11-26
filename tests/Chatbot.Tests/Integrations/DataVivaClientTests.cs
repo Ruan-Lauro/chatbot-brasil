@@ -70,6 +70,42 @@ public class DataVivaClientTests
     }
 
     [Fact]
+    public async Task Estado_usa_nivel_estado_com_codigo_de_2_digitos()
+    {
+        var http = HttpFalso.ComArquivo("dataviva_rais_evolucao_mg_3222.txt");
+
+        var resultado = await Criar(http).ObterSerieOcupacaoAsync("3222", JuizDeFora.Estado);
+
+        var url = Assert.Single(http.UrlsChamadas);
+        Assert.Contains("nivel=estado", url);
+        Assert.Contains("loc=31&", url);
+        Assert.Equal(new PontoSerie(2025, 129786), resultado.Dados!.Vinculos.Ultimo);
+    }
+
+    [Fact]
+    public async Task Brasil_usa_nivel_regiao_sem_localidade()
+    {
+        var http = HttpFalso.ComArquivo("dataviva_rais_evolucao_brasil_3222.txt");
+
+        var resultado = await Criar(http).ObterSerieOcupacaoAsync("3222", Localidade.Brasil);
+
+        var url = Assert.Single(http.UrlsChamadas);
+        Assert.Contains("nivel=regiao", url);
+        Assert.DoesNotContain("loc=", url);
+        Assert.Equal(new PontoSerie(2025, 1297815), resultado.Dados!.Vinculos.Ultimo);
+    }
+
+    [Fact]
+    public async Task Total_do_Brasil_soma_as_5_regioes()
+    {
+        var http = HttpFalso.ComArquivo("dataviva_rais_evolucao_brasil_total.txt");
+
+        var resultado = await Criar(http).ObterSerieTotalAsync(Localidade.Brasil);
+
+        Assert.Equal(new PontoSerie(2025, 60679619), resultado.Dados!.Vinculos.Ultimo);
+    }
+
+    [Fact]
     public async Task Falha_HTTP_vira_Erro()
     {
         var resultado = await Criar(HttpFalso.ComStatus(HttpStatusCode.InternalServerError))

@@ -20,7 +20,26 @@ public sealed record IndicadorDto(
     string Unidade,
     string Status,
     string? Interpretacao,
-    string Fonte);
+    string Fonte,
+    int? Pontos = null);
+
+public sealed record VereditoDto(
+    string Nivel,                       // "verde" | "amarelo" | "vermelho"
+    string Rotulo,                      // "Boa aposta" | "Depende" | "Cuidado"
+    int Pontos,
+    string Confianca,                   // "alta" | "media" | "baixa"
+    IReadOnlyList<string> Motivos);
+
+public sealed record AnaliseCarreiraResponse(
+    OcupacaoDto Ocupacao,
+    MunicipioDto Municipio,
+    bool DadosSuficientes,
+    VereditoDto? Veredito,
+    IReadOnlyList<IndicadorDto> Indicadores,
+    IReadOnlyList<SerieDto> Series,
+    IReadOnlyList<FonteDto> Fontes,
+    IReadOnlyList<string> Avisos,
+    SugestaoDto? Sugestao);
 
 public sealed record FonteDto(
     string Nome,

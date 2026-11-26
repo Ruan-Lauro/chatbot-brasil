@@ -46,13 +46,24 @@ public sealed class FonteEmpregoComCache(
     private readonly TimeSpan _validade = TimeSpan.FromDays(opcoes.Value.ValidadeRaisDias);
 
     public Task<ResultadoFonte<SerieEmprego>> ObterSerieOcupacaoAsync(
-        string cboFamilia, Municipio municipio, CancellationToken ct = default) =>
-        _cache.ObterAsync($"rais:ocupacao:{cboFamilia}:{municipio.CodigoIbge}", _validade,
-            () => interna.ObterSerieOcupacaoAsync(cboFamilia, municipio, ct), ct);
+        string cboFamilia, Localidade local, CancellationToken ct = default) =>
+        _cache.ObterAsync($"rais:ocupacao:{cboFamilia}:{local.Chave}", _validade,
+            () => interna.ObterSerieOcupacaoAsync(cboFamilia, local, ct), ct);
 
-    public Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Municipio municipio, CancellationToken ct = default) =>
-        _cache.ObterAsync($"rais:total:{municipio.CodigoIbge}", _validade,
-            () => interna.ObterSerieTotalAsync(municipio, ct), ct);
+    public Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Localidade local, CancellationToken ct = default) =>
+        _cache.ObterAsync($"rais:total:{local.Chave}", _validade,
+            () => interna.ObterSerieTotalAsync(local, ct), ct);
+}
+
+/// <summary>Decorator: coloca cache na frente de qualquer <see cref="IFonteInflacao"/>.</summary>
+public sealed class FonteInflacaoComCache(
+    IFonteInflacao interna, ICacheDados cache, TimeProvider relogio, IOptions<CacheOptions> opcoes) : IFonteInflacao
+{
+    private readonly CacheDeFonte _cache = new(cache, relogio);
+    private readonly TimeSpan _validade = TimeSpan.FromDays(opcoes.Value.ValidadeInflacaoDias);
+
+    public Task<ResultadoFonte<SerieTemporal>> ObterIpcaAnualAsync(CancellationToken ct = default) =>
+        _cache.ObterAsync("ipca:anual", _validade, () => interna.ObterIpcaAnualAsync(ct), ct);
 }
 
 /// <summary>Decorator: coloca cache na frente de qualquer <see cref="IFonteDemografia"/>.</summary>

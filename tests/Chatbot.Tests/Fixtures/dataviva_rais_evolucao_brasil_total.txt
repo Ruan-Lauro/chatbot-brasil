@@ -1,0 +1,66 @@
+event: start
+data: {"total": 20}
+
+event: year
+data: {"ano": 2006, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 18060210, "remun": 23912270670.35005}, {"id": null, "codigo": "4", "loc": "4", "vinc": 5977005, "remun": 6777463373.180021}, {"id": null, "codigo": "2", "loc": "2", "vinc": 5909056, "remun": 5303971870.3900175}, {"id": null, "codigo": "5", "loc": "5", "vinc": 2770339, "remun": 4343935401.48999}, {"id": null, "codigo": "1", "loc": "1", "vinc": 1770521, "remun": 1983509145.1800096}]}
+
+event: year
+data: {"ano": 2007, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 19347706, "remun": 26906847596.04976}, {"id": null, "codigo": "4", "loc": "4", "vinc": 6412087, "remun": 7647310951.689981}, {"id": null, "codigo": "2", "loc": "2", "vinc": 6299626, "remun": 6050007053.900036}, {"id": null, "codigo": "5", "loc": "5", "vinc": 2947375, "remun": 4725848015.949987}, {"id": null, "codigo": "1", "loc": "1", "vinc": 1889209, "remun": 2217346802.0899878}]}
+
+event: year
+data: {"ano": 2008, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 20304876, "remun": 31320439942.909912}, {"id": null, "codigo": "2", "loc": "2", "vinc": 6814781, "remun": 7311858019.390013}, {"id": null, "codigo": "4", "loc": "4", "vinc": 6605071, "remun": 8668317166.180069}, {"id": null, "codigo": "5", "loc": "5", "vinc": 3191054, "remun": 5757020623.549957}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2069201, "remun": 2709067293.4500012}]}
+
+event: year
+data: {"ano": 2009, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 21098135, "remun": 34776156094.1302}, {"id": null, "codigo": "2", "loc": "2", "vinc": 7422186, "remun": 8880604748.99002}, {"id": null, "codigo": "4", "loc": "4", "vinc": 7078443, "remun": 9923274088.249891}, {"id": null, "codigo": "5", "loc": "5", "vinc": 3417517, "remun": 6617610301.709974}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2191265, "remun": 3086349030.7700005}]}
+
+event: year
+data: {"ano": 2010, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 22460999, "remun": 40290068606.24013}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8010839, "remun": 10542730987.279978}, {"id": null, "codigo": "4", "loc": "4", "vinc": 7557531, "remun": 11625018212.020006}, {"id": null, "codigo": "5", "loc": "5", "vinc": 3630804, "remun": 7602773685.069988}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2408182, "remun": 3754458209.2000017}]}
+
+event: year
+data: {"ano": 2011, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 23514877, "remun": 46086261443.74978}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8481080, "remun": 12317294730.220047}, {"id": null, "codigo": "4", "loc": "4", "vinc": 7902443, "remun": 13318960490.18999}, {"id": null, "codigo": "5", "loc": "5", "vinc": 3849483, "remun": 8546010771.569996}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2562748, "remun": 4361873409.4200115}]}
+
+event: year
+data: {"ano": 2012, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 24099808, "remun": 51515364834.45999}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8613556, "remun": 13668993453.459894}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8129698, "remun": 15073100855.81998}, {"id": null, "codigo": "5", "loc": "5", "vinc": 3993465, "remun": 9599029603.180052}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2622185, "remun": 4913595585.099957}]}
+
+event: year
+data: {"ano": 2013, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 24623001, "remun": 57440159621.42969}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8926710, "remun": 15384921964.820011}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8415302, "remun": 17237616375.75997}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4240172, "remun": 10983727578.419998}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2743248, "remun": 5543865409.659961}]}
+
+event: year
+data: {"ano": 2014, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 24792464, "remun": 62385517951.0296}, {"id": null, "codigo": "2", "loc": "2", "vinc": 9132863, "remun": 17139432681.660015}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8550246, "remun": 19079930916.67992}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4294468, "remun": 11862484656.259874}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2801469, "remun": 6145671044.619988}]}
+
+event: year
+data: {"ano": 2015, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 23892188, "remun": 64717404272.42003}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8899279, "remun": 17938849165.92007}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8333045, "remun": 20271037434.650093}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4211711, "remun": 12753018561.85992}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2724584, "remun": 6450756069.510017}]}
+
+event: year
+data: {"ano": 2016, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 22851175, "remun": 65947170220.34989}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8436203, "remun": 18564787037.94994}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8091911, "remun": 21329837361.47004}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4101874, "remun": 13469315403.770056}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2579035, "remun": 6507400962.479993}]}
+
+event: year
+data: {"ano": 2017, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 22758090, "remun": 68374557400.10945}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8543651, "remun": 19828693695.609898}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8136303, "remun": 22636934767.82998}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4201923, "remun": 14134775889.289928}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2641623, "remun": 6946678133.210036}]}
+
+event: year
+data: {"ano": 2018, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 22911116, "remun": 70762288726.7006}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8647237, "remun": 20842055457.530064}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8225752, "remun": 23521886291.539867}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4179924, "remun": 14478185995.929993}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2667086, "remun": 7446860131.639999}]}
+
+event: year
+data: {"ano": 2019, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 23104628, "remun": 71224252290.64955}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8548407, "remun": 20350859158.200077}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8328790, "remun": 23907125105.860123}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4085381, "remun": 13690357953.789951}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2649286, "remun": 7365898827.080039}]}
+
+event: year
+data: {"ano": 2020, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 22724044, "remun": 71294851274.2795}, {"id": null, "codigo": "2", "loc": "2", "vinc": 8368329, "remun": 20806729572.340065}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8267779, "remun": 24166072987.740067}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4233898, "remun": 14854182167.989979}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2642126, "remun": 7757496379.560033}]}
+
+event: year
+data: {"ano": 2021, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 23877668, "remun": 84240801912.34026}, {"id": null, "codigo": "2", "loc": "2", "vinc": 9030950, "remun": 23782698861.090115}, {"id": null, "codigo": "4", "loc": "4", "vinc": 8722449, "remun": 27657663425.32997}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4289081, "remun": 16056300464.560009}, {"id": null, "codigo": "1", "loc": "1", "vinc": 2808709, "remun": 8860371797.909975}]}
+
+event: year
+data: {"ano": 2022, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 25697173, "remun": 93914996464.77011}, {"id": null, "codigo": "2", "loc": "2", "vinc": 9744312, "remun": 27172980337.459858}, {"id": null, "codigo": "4", "loc": "4", "vinc": 9245299, "remun": 31268939465.729916}, {"id": null, "codigo": "5", "loc": "5", "vinc": 4837657, "remun": 18977719779.750072}, {"id": null, "codigo": "1", "loc": "1", "vinc": 3109505, "remun": 10097331313.45996}]}
+
+event: year
+data: {"ano": 2023, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 26368830, "remun": 96750934402.31021}, {"id": null, "codigo": "2", "loc": "2", "vinc": 10321986, "remun": 27765290149.72003}, {"id": null, "codigo": "4", "loc": "4", "vinc": 9587356, "remun": 33571894462.41017}, {"id": null, "codigo": "5", "loc": "5", "vinc": 5047349, "remun": 17485022896.19996}, {"id": null, "codigo": "1", "loc": "1", "vinc": 3357343, "remun": 9442577308.210066}]}
+
+event: year
+data: {"ano": 2024, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 27930002, "remun": 110607906134.72043}, {"id": null, "codigo": "2", "loc": "2", "vinc": 10729500, "remun": 31826179196.53009}, {"id": null, "codigo": "4", "loc": "4", "vinc": 9865815, "remun": 37699169155.379944}, {"id": null, "codigo": "5", "loc": "5", "vinc": 5692709, "remun": 23454010899.679764}, {"id": null, "codigo": "1", "loc": "1", "vinc": 3551201, "remun": 11785347245.560009}]}
+
+event: year
+data: {"ano": 2025, "itens": [{"id": null, "codigo": "3", "loc": "3", "vinc": 28762749, "remun": 115210313954.37993}, {"id": null, "codigo": "2", "loc": "2", "vinc": 11822046, "remun": 36142319231.22008}, {"id": null, "codigo": "4", "loc": "4", "vinc": 10161830, "remun": 40346830209.65996}, {"id": null, "codigo": "5", "loc": "5", "vinc": 6022614, "remun": 23475640212.150063}, {"id": null, "codigo": "1", "loc": "1", "vinc": 3910380, "remun": 13009054954.399971}]}
+
+event: done
+data: {}
+

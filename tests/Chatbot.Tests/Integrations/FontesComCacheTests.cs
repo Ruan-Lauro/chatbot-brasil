@@ -102,6 +102,39 @@ public class FontesComCacheTests
     }
 
     [Fact]
+    public async Task Inflacao_tambem_passa_pelo_cache()
+    {
+        var interna = Substitute.For<IFonteInflacao>();
+        interna.ObterIpcaAnualAsync(Arg.Any<CancellationToken>()).Returns(
+            ResultadoFonte<SerieTemporal>.Sucesso(
+                new SerieTemporal("IPCA", "índice", [new PontoSerie(2025, 7300)]), "IBGE", _relogio.Agora));
+        var fonte = new FonteInflacaoComCache(interna, _cache, _relogio, Options.Create(new CacheOptions()));
+
+        await fonte.ObterIpcaAnualAsync();
+        var segunda = await fonte.ObterIpcaAnualAsync();
+
+        Assert.True(segunda.DoCache);
+        await interna.Received(1).ObterIpcaAnualAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Emprego_do_estado_e_do_municipio_tem_chaves_diferentes()
+    {
+        var interna = Substitute.For<IFonteEmprego>();
+        var serie = new SerieEmprego(
+            new SerieTemporal("Empregos formais", "vínculos", [new PontoSerie(2025, 10)]),
+            new SerieTemporal("Salário médio mensal", "R$", [new PontoSerie(2025, 3000)]));
+        interna.ObterSerieOcupacaoAsync(Arg.Any<string>(), Arg.Any<Localidade>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<SerieEmprego>.Sucesso(serie, "RAIS", _relogio.Agora));
+        var fonte = new FonteEmpregoComCache(interna, _cache, _relogio, Options.Create(new CacheOptions()));
+
+        await fonte.ObterSerieOcupacaoAsync("3222", JuizDeFora);
+        await fonte.ObterSerieOcupacaoAsync("3222", JuizDeFora.Estado);
+
+        await interna.Received(2).ObterSerieOcupacaoAsync("3222", Arg.Any<Localidade>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Emprego_usa_chaves_diferentes_por_ocupacao_e_municipio()
     {
         var interna = Substitute.For<IFonteEmprego>();

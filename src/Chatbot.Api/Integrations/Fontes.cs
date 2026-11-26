@@ -5,17 +5,24 @@ namespace Chatbot.Api.Integrations;
 // Contratos das fontes externas. Services dependem só destas interfaces,
 // então dá para trocar a fonte (ou colocar cache na frente) sem mexer no resto.
 
-/// <summary>Emprego formal por ocupação e município (RAIS).</summary>
+/// <summary>Emprego formal (RAIS) por ocupação, no município, no estado ou no Brasil.</summary>
 public interface IFonteEmprego
 {
-    Task<ResultadoFonte<SerieEmprego>> ObterSerieOcupacaoAsync(string cboFamilia, Municipio municipio, CancellationToken ct = default);
-    Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Municipio municipio, CancellationToken ct = default);
+    Task<ResultadoFonte<SerieEmprego>> ObterSerieOcupacaoAsync(string cboFamilia, Localidade local, CancellationToken ct = default);
+    Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Localidade local, CancellationToken ct = default);
 }
 
 /// <summary>Dados demográficos do município.</summary>
 public interface IFonteDemografia
 {
     Task<ResultadoFonte<SerieTemporal>> ObterPopulacaoAsync(Municipio municipio, CancellationToken ct = default);
+}
+
+/// <summary>Índice de preços para corrigir salários pela inflação.</summary>
+public interface IFonteInflacao
+{
+    /// <summary>Média anual do número-índice do IPCA (só anos com os 12 meses).</summary>
+    Task<ResultadoFonte<SerieTemporal>> ObterIpcaAnualAsync(CancellationToken ct = default);
 }
 
 /// <summary>Catálogo de ocupações (CBO), usado para carregar a busca por nome.</summary>

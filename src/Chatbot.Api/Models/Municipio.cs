@@ -22,6 +22,13 @@ public sealed record Municipio
 
     public string NomeCompleto => $"{Nome} ({Uf})";
 
+    /// <summary>Os 2 primeiros dígitos do código IBGE identificam a UF (31 = MG).</summary>
+    public string CodigoUf => CodigoIbge[..2];
+
+    public Localidade Estado => Localidade.DoEstado(CodigoUf, Uf);
+
+    public static implicit operator Localidade(Municipio m) => Localidade.DoMunicipio(m);
+
     public static bool CodigoValido(string? codigo) =>
         codigo is { Length: 7 } && codigo.All(char.IsAsciiDigit);
 }

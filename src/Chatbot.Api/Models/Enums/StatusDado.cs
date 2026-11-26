@@ -10,3 +10,10 @@ public enum StatusDado
     /// <summary>A fonte falhou (fora do ar, tempo esgotado, formato inesperado).</summary>
     Erro,
 }
+
+public enum NivelLocalidade
+{
+    Municipio,
+    Estado,
+    Brasil,
+}

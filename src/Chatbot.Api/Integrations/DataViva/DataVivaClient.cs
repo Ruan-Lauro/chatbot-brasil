@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Chatbot.Api.Models;
+using Chatbot.Api.Models.Enums;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Chatbot.Api.Integrations.DataViva;
@@ -17,17 +18,28 @@ public sealed class DataVivaClient(HttpClient http, TimeProvider relogio, ILogge
     protected override string Fonte => NomeFonte;
 
     public Task<ResultadoFonte<SerieEmprego>> ObterSerieOcupacaoAsync(
-        string cboFamilia, Municipio municipio, CancellationToken ct = default) =>
+        string cboFamilia, Localidade local, CancellationToken ct = default) =>
         ConsultarAsync(
-            $"v1/chart_screen/raisEvolucao?nivel=municipio&loc={municipio.CodigoDataViva}&cbo={cboFamilia}&group_by=cbo",
-            corpo => ConverterSerie(corpo, "A RAIS não registra empregos formais dessa ocupação nesse município."),
+            $"v1/chart_screen/raisEvolucao?{Recorte(local)}&cbo={cboFamilia}&group_by=cbo",
+            corpo => ConverterSerie(corpo, $"A RAIS não registra empregos formais dessa ocupação em {local.Nome}."),
             ct);
 
-    public Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Municipio municipio, CancellationToken ct = default) =>
+    public Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Localidade local, CancellationToken ct = default) =>
         ConsultarAsync(
-            $"v1/chart_screen/raisEvolucao?nivel=municipio&loc={municipio.CodigoDataViva}&group_by=loc",
-            corpo => ConverterSerie(corpo, "A RAIS não tem dados de emprego formal para esse município."),
+            $"v1/chart_screen/raisEvolucao?{Recorte(local)}&group_by=loc",
+            corpo => ConverterSerie(corpo, $"A RAIS não tem dados de emprego formal para {local.Nome}."),
             ct);
+
+    /// <summary>
+    /// Parâmetros de localidade do DataViva: município com 6 dígitos, estado com o código
+    /// IBGE da UF e Brasil como "regiao" sem localidade (a resposta traz as 5 regiões, que somamos).
+    /// </summary>
+    private static string Recorte(Localidade local) => local.Nivel switch
+    {
+        NivelLocalidade.Municipio => $"nivel=municipio&loc={local.Codigo[..6]}",
+        NivelLocalidade.Estado => $"nivel=estado&loc={local.Codigo}",
+        _ => "nivel=regiao",
+    };
 
     public Task<ResultadoFonte<IReadOnlyList<OcupacaoCatalogo>>> ListarOcupacoesAsync(CancellationToken ct = default) =>
         ConsultarAsync("v1/metadados_ocupacao/traducao/pt", ConverterOcupacoes, ct);

@@ -76,15 +76,7 @@ public sealed class EmpregoOcupacaoService(
     private static EmpregoOcupacaoResponse SemDados(
         Ocupacao ocupacao, Municipio municipio, string motivo, ResultadoFonte<SerieTemporal> populacao)
     {
-        var disponiveis = new List<string>
-        {
-            $"Perfil de {municipio.NomeCompleto}: população e total de empregos formais",
-            $"Emprego de {ocupacao.Nome.ToLowerInvariant()} em cidades maiores da região",
-            "Emprego de ocupações parecidas nesta cidade",
-        };
-
-        var sugestao = new SugestaoDto(
-            motivo, disponiveis, "Como está o emprego de [ocupação] em [cidade] nos últimos [5] anos?");
+        var sugestao = SugestaoOcupacaoSemDados(ocupacao, municipio, motivo);
 
         var fontes = populacao.TemDados ? [populacao.ParaFonte(populacao.Dados!.Periodo)] : new List<FonteDto>();
 

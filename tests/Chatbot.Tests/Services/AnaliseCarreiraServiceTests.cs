@@ -1,0 +1,119 @@
+using Chatbot.Api.Data;
+using Chatbot.Api.DTOs.Requests;
+using Chatbot.Api.Integrations;
+using Chatbot.Api.Models;
+using Chatbot.Api.Services;
+using Chatbot.Api.Services.Analise;
+using NSubstitute;
+
+namespace Chatbot.Tests.Services;
+
+public class AnaliseCarreiraServiceTests
+{
+    private static readonly DateTimeOffset Agora = new(2026, 11, 26, 10, 0, 0, TimeSpan.Zero);
+    private static readonly Municipio JuizDeFora = new("3136702", "Juiz de Fora", "MG");
+
+    private readonly IRepositorioReferencia _repositorio = Substitute.For<IRepositorioReferencia>();
+    private readonly IFonteEmprego _emprego = Substitute.For<IFonteEmprego>();
+    private readonly IFonteInflacao _inflacao = Substitute.For<IFonteInflacao>();
+
+    public AnaliseCarreiraServiceTests()
+    {
+        _repositorio.ObterMunicipioAsync("3136702", Arg.Any<CancellationToken>()).Returns(JuizDeFora);
+        _repositorio.ObterOcupacaoAsync("3222", Arg.Any<CancellationToken>())
+            .Returns(new Ocupacao("3222", "Técnicos e auxiliares de enfermagem"));
+
+        RespondeEmprego(JuizDeFora, Emprego(4000, 5000, 2800, 3300));
+        RespondeEmprego(JuizDeFora.Estado, Emprego(90000, 100000, 2600, 3000));
+        RespondeEmprego(Localidade.Brasil, Emprego(900000, 1000000, 2700, 3100));
+        RespondeTotal(JuizDeFora, Emprego(140000, 150000, 2400, 2700));
+        RespondeTotal(Localidade.Brasil, Emprego(55000000, 60000000, 3000, 3500));
+        _inflacao.ObterIpcaAnualAsync(Arg.Any<CancellationToken>()).Returns(ResultadoFonte<SerieTemporal>.Sucesso(
+            new SerieTemporal("IPCA", "índice", [new PontoSerie(2020, 5000), new PontoSerie(2025, 6200)]), "IPCA", Agora));
+    }
+
+    /// <summary>Três anos (com um ponto intermediário), o mínimo para a confiança não cair para baixa.</summary>
+    private static SerieEmprego Emprego(decimal vinc2020, decimal vinc2025, decimal sal2020, decimal sal2025) =>
+        new(new SerieTemporal("Empregos formais", "vínculos",
+                [new PontoSerie(2020, vinc2020), new PontoSerie(2022, (vinc2020 + vinc2025) / 2), new PontoSerie(2025, vinc2025)]),
+            new SerieTemporal("Salário médio mensal", "R$",
+                [new PontoSerie(2020, sal2020), new PontoSerie(2022, (sal2020 + sal2025) / 2), new PontoSerie(2025, sal2025)]));
+
+    private void RespondeEmprego(Localidade local, SerieEmprego serie) =>
+        _emprego.ObterSerieOcupacaoAsync("3222", local, Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<SerieEmprego>.Sucesso(serie, "RAIS", Agora));
+
+    private void RespondeTotal(Localidade local, SerieEmprego serie) =>
+        _emprego.ObterSerieTotalAsync(local, Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<SerieEmprego>.Sucesso(serie, "RAIS", Agora));
+
+    private AnaliseCarreiraService Criar() =>
+        new(_repositorio, _emprego, _inflacao, new AvaliadorCarreira(new RegrasCarreira()));
+
+    private static EmpregoQuery Query => new() { Municipio = "3136702", Anos = 5 };
+
+    [Fact]
+    public async Task Junta_cidade_estado_Brasil_e_inflacao_e_devolve_veredito()
+    {
+        var resposta = (await Criar().ObterAsync("3222", Query)).Valor!;
+
+        Assert.True(resposta.DadosSuficientes);
+        Assert.NotNull(resposta.Veredito);
+        Assert.Contains(resposta.Veredito.Nivel, new[] { "verde", "amarelo", "vermelho" });
+        Assert.NotEmpty(resposta.Veredito.Motivos);
+        Assert.Contains(resposta.Indicadores, i => i.Codigo == "quociente_locacional" && i.Status == "ok");
+        Assert.Contains(resposta.Fontes, f => f.Nome == "IPCA");
+        Assert.Contains(resposta.Series, s => s.Nome.Contains("R$ de 2025"));
+    }
+
+    [Fact]
+    public async Task Fonte_do_estado_fora_do_ar_nao_impede_a_analise()
+    {
+        _emprego.ObterSerieOcupacaoAsync("3222", JuizDeFora.Estado, Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<SerieEmprego>.Erro("fora do ar", "RAIS", Agora));
+
+        var resultado = await Criar().ObterAsync("3222", Query);
+
+        Assert.Equal(StatusServico.Ok, resultado.Status);
+        Assert.NotNull(resultado.Valor!.Veredito);
+    }
+
+    [Fact]
+    public async Task Inflacao_fora_do_ar_reduz_a_confianca_mas_responde()
+    {
+        _inflacao.ObterIpcaAnualAsync(Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<SerieTemporal>.Erro("fora do ar", "IPCA", Agora));
+
+        var resposta = (await Criar().ObterAsync("3222", Query)).Valor!;
+
+        Assert.Equal("media", resposta.Veredito!.Confianca);
+    }
+
+    [Fact]
+    public async Task Sem_empregos_da_ocupacao_na_cidade_responde_com_sugestao()
+    {
+        _emprego.ObterSerieOcupacaoAsync("3222", JuizDeFora, Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<SerieEmprego>.SemDado("Sem vínculos", "RAIS", Agora));
+
+        var resposta = (await Criar().ObterAsync("3222", Query)).Valor!;
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Null(resposta.Veredito);
+        Assert.NotNull(resposta.Sugestao);
+    }
+
+    [Fact]
+    public async Task Fonte_da_cidade_fora_do_ar_e_sem_cache_vira_indisponivel()
+    {
+        _emprego.ObterSerieOcupacaoAsync("3222", JuizDeFora, Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<SerieEmprego>.Erro("fora do ar", "RAIS", Agora));
+
+        Assert.Equal(StatusServico.Indisponivel, (await Criar().ObterAsync("3222", Query)).Status);
+    }
+
+    [Fact]
+    public async Task Ocupacao_inexistente_e_NaoEncontrado()
+    {
+        Assert.Equal(StatusServico.NaoEncontrado, (await Criar().ObterAsync("0000", Query)).Status);
+    }
+}

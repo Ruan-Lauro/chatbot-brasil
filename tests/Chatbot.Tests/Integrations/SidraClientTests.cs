@@ -66,6 +66,32 @@ public class SidraClientTests
     }
 
     [Fact]
+    public async Task IPCA_pede_a_tabela_1737_para_o_Brasil()
+    {
+        var http = HttpFalso.ComArquivo("sidra_ipca.json");
+
+        await Criar(http).ObterIpcaAnualAsync();
+
+        var url = Assert.Single(http.UrlsChamadas);
+        Assert.Contains("api/v3/agregados/1737/periodos/-300/variaveis/2266", url);
+        Assert.Contains("localidades=N1[all]", url);
+    }
+
+    [Fact]
+    public async Task IPCA_anual_e_a_media_dos_12_meses_e_ignora_ano_incompleto()
+    {
+        var http = HttpFalso.ComArquivo("sidra_ipca.json");
+
+        var resultado = await Criar(http).ObterIpcaAnualAsync();
+
+        var serie = resultado.Dados!;
+        Assert.Equal(7300.8417m, serie.Pontos.Single(p => p.Ano == 2025).Valor, precision: 4);
+        Assert.Equal(2581.0342m, serie.Pontos.Single(p => p.Ano == 2006).Valor, precision: 4);
+        Assert.DoesNotContain(serie.Pontos, p => p.Ano == 2026); // só 10 meses
+        Assert.Equal(SidraClient.NomeFonteIpca, resultado.Fonte);
+    }
+
+    [Fact]
     public async Task Falha_HTTP_vira_Erro()
     {
         var resultado = await Criar(HttpFalso.ComStatus(HttpStatusCode.ServiceUnavailable))
