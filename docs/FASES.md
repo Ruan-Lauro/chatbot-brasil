@@ -19,8 +19,8 @@ números e admitindo quando não há dados suficientes.
 | 0 | Base | Dados públicos chegando, com cache e busca por nome | ✅ Concluída |
 | 1 | Cérebro | Veredito calculado por regras, sem IA | ✅ Concluída |
 | 2 | Agente | Chat: a IA entende a pergunta e explica o veredito | ✅ Concluída (IA local) |
-| 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | 🟡 Implementada; falta testar com chave e o teto de gasto |
-| 3 | Educação | Quantas pessoas se formam na área (concorrência) | ⏳ |
+| 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | 🟡 Implementada; **sem chave da API enviada**, então não testada com a IA real; falta o teto de gasto |
+| 3 | Educação | Quantas pessoas se formam na área (concorrência) e onde estudar de graça | ✅ Concluída (Censo Superior 2024) |
 | 4 | Negócio | Análise de setor e de CNPJ ("vale a pena abrir aqui?") | ⏳ |
 | 5 | Agora | Contratações e demissões dos últimos 12 meses | ⏳ |
 | 6 | Vitrine | Tela com gráficos, avaliação da IA e publicação | ⏳ |
@@ -36,7 +36,7 @@ flowchart LR
     F4 --> F6
     F5 --> F6
     classDef pronta fill:#d4edda,stroke:#2e7d32,color:#1b3a1e
-    class F0,F1,F2 pronta
+    class F0,F1,F2,F3 pronta
 ```
 
 As fases 3, 4 e 5 não dependem umas das outras: cada uma só adiciona uma fonte e um
@@ -52,7 +52,7 @@ indicador novos, sem mexer no resto.
 | **IBGE – SIDRA** | População estimada (tabela 6579), IPCA (tabela 1737) e, depois, PIB municipal e renda | API `servicodados.ibge.gov.br` | 0, 1, 4 |
 | **IBGE – Localidades** | Lista oficial dos 5.571 municípios, com o código de 7 dígitos | API, carregada uma vez no banco | 0 |
 | **Catálogo CBO** (via DataViva) | 2.694 ocupações e suas 624 famílias | API, carregado uma vez no banco | 0 |
-| **INEP – Censo da Educação Superior** | Cursos, matrículas e concluintes por curso, cidade e rede (pública/privada) | Arquivos anuais, importados para o banco | 3 |
+| **INEP – Censo da Educação Superior** | Cursos, matrículas e concluintes por curso, cidade e rede (pública/privada) | Zip anual (2024: 457 MB), importado com `importar-inep` | 3 |
 | **BrasilAPI – CNPJ** | Situação da empresa, atividade principal (CNAE), cidade e porte | API | 4 |
 | **Novo CAGED** | Admissões e demissões de cada mês, por ocupação e cidade | Arquivos mensais, importados para o banco | 5 |
 
@@ -157,14 +157,14 @@ Com a regra, Picos continua 🟢, porque mesmo o ritmo típico é forte, mas com
 
 | Pontos | Veredito |
 |---|---|
-| 3 a 5 | 🟢 **Boa aposta** |
+| 3 a 6 | 🟢 **Boa aposta** |
 | 0 a 2 | 🟡 **Depende** |
 | negativo | 🔴 **Cuidado** |
 
 | Confiança | Quando |
 |---|---|
-| **Alta** | Os 4 indicadores tinham dados |
-| **Média** | 2 ou 3 indicadores tinham dados |
+| **Alta** | Todos os indicadores que se aplicam tinham dados (4, ou 5 com a formação da Fase 3) |
+| **Média** | Faltou algum indicador que se aplicava |
 | **Baixa** | Menos de 50 empregos na cidade, só 1 indicador, ou série com menos de 3 anos |
 
 Um salto em um único ano limita a confiança a **média**.
@@ -288,26 +288,97 @@ dotnet user-secrets set "Ia:ChaveAnthropic" "sk-ant-..." --project src/Chatbot.A
 dotnet user-secrets set "Ia:Provedor" "Anthropic" --project src/Chatbot.Api
 ```
 
+> ⚠️ **Aviso: a chave da API da Anthropic não foi enviada.** O dono do projeto ainda não
+> configurou `Ia:ChaveAnthropic` (nem `ANTHROPIC_API_KEY`). Por isso o provedor Anthropic
+> só foi testado com respostas gravadas (`anthropic_resposta.json`), **nunca com a IA real**.
+> O projeto continua usando a IA local (Ollama), que é o padrão. Se alguém ligar
+> `"Ia:Provedor": "Anthropic"` sem chave, a API registra um aviso ao iniciar e o chat
+> responde "IA indisponível" com o texto padrão calculado pelo código.
+
 **Ainda falta:** teste real com uma chave, e o **teto diário de gasto** (tabela `uso_ia`
 somando tokens; acima do limite, o chat responde com o texto padrão, sem chamar a IA).
 
 ---
 
-## Fase 3 — Educação ⏳
+## Fase 3 — Educação ✅
 
 **Pergunta nova:** "Tem muita gente se formando nisso? Dá para estudar de graça perto?"
 
-**Dados:** Censo da Educação Superior (INEP), importado para o PostgreSQL.
+**Dados:** microdados do **Censo da Educação Superior 2024** (INEP), um zip de 457 MB com
+uma linha por curso e município (720 mil linhas; os cursos a distância vêm separados por
+polo). O comando `importar-inep` lê o zip e guarda só os totais no PostgreSQL.
 
-**Lógica:**
-- **Tabela curso → ocupação**, montada à mão para os ~50 cursos mais procurados
-  (ex.: Enfermagem → famílias 2235 e 3222).
-- **Pressão de formados** = concluintes por ano na região ÷ empregos existentes. Muita
-  gente se formando para poucas vagas vira ponto negativo.
-- **Oferta pública:** existe curso em universidade ou instituto federal/estadual na
-  cidade ou na região?
-- Entra como **5º indicador** do veredito, e o aviso "ainda não avaliamos quantas
-  pessoas se formam" sai da resposta.
+> O DataViva também tem dados de ensino superior, mas só de 2009 a 2014, velhos demais
+> para medir a concorrência de hoje.
+
+**De-para curso → ocupação** (`CursosDaOcupacao`), feito à mão para 57 famílias CBO de
+nível superior. Exemplos: Enfermagem → enfermeiros (2235); Direito → advogados (2410);
+Ciência da computação, Sistemas de informação e mais 8 cursos → analistas de TI (2124);
+todas as licenciaturas → professores do ensino médio (2321). Cada curso fica numa família
+só, para não contar os mesmos formados duas vezes.
+
+**Indicador 5 — concorrência de recém-formados:**
+
+> formados por ano no estado ÷ empregos formais da área no estado × 100
+
+| Comparado com o Brasil (mesma profissão) | Pontos |
+|---|---|
+| 1,5× ou mais | −1 (muita concorrência) |
+| entre 0,67× e 1,5× | 0 (na média do país) |
+| 0,67× ou menos | +1 (pouca concorrência) |
+
+**Por que comparar com o Brasil, e não usar um limite fixo:** a razão muda muito entre
+profissões, porque a RAIS só conta emprego com carteira. No Brasil, em 2024:
+
+| Profissão | Formados por 100 empregos formais |
+|---|---|
+| Pedagogia (professores do fundamental) | 9,4 |
+| Enfermagem | 11,7 |
+| Medicina (médicos clínicos) | 15,8 |
+| Computação (analistas de TI) | 20,3 |
+| Psicologia | 49,0 |
+| Direito | 76,7 |
+| Arquitetura | 77,2 |
+
+Advogados, psicólogos e arquitetos trabalham muito como autônomos. Um limite fixo daria
+"muita concorrência" para essas profissões em qualquer lugar. Comparar o estado com o
+Brasil na mesma profissão neutraliza isso. Quando o próprio Brasil passa de 50 formados
+por 100 empregos, a frase ganha um alerta ("boa parte trabalha como autônoma"), sem pontos.
+
+**Onde estudar de graça** (informativo, sem pontos): cursos públicos e gratuitos na
+cidade, presenciais primeiro, até 5. Se não houver, quantas cidades do estado têm.
+Cursos de rede pública que cobram mensalidade (algumas faculdades municipais) não contam.
+
+**Quando a formação não entra na nota:** ocupações técnicas (ex.: técnicos de enfermagem,
+que se formam no ensino médio técnico) e famílias que dividem o curso com outras não têm
+curso ligado. Para elas a formação fica fora e a confiança não cai; a resposta explica
+por quê. Se o Censo não foi importado, o indicador fica "sem dado" e a confiança cai
+para média.
+
+**Exemplos reais (RAIS + Censo 2024):**
+
+| Pergunta | Formados por 100 empregos (estado / Brasil) | Pontos | Estudar de graça na cidade |
+|---|---|---|---|
+| Enfermeiros em Juiz de Fora (MG) | 9,3 / 11,7 | 0 | UFJF |
+| Enfermeiros em Picos (PI) | 18,0 / 11,7 | −1 | UFPI e UESPI |
+| Médicos clínicos em Picos (PI) | 26,4 / 15,8 | −1 | UFPI |
+| Analistas de TI em São Paulo | 15,6 / 20,3 | 0 | FATEC, USP, IFSP… |
+| Advogados em Teresina (PI) | 73,2 / 76,7 | 0 + alerta | UESPI e UFPI |
+| Professores do ensino médio em BH | 10,6 / 18,5 | +1 | UFMG, UEMG |
+| Técnicos de enfermagem em Juiz de Fora | não se aplica | — | — |
+
+**Limites:** o estado é a região usada (formados se mudam, mas é a melhor aproximação
+disponível); a família CBO principal recebe todos os formados do curso (ex.: Medicina
+fica só em médicos clínicos).
+
+### Ajuste no detector de salto (achado ao validar a Fase 3)
+
+A série de salário real dos enfermeiros em Picos subiu três anos (+29%, +21%, +13%) e
+caiu dois (−11%, −15%). O maior ano "explicava" a variação total, e o detector chamava
+isso de salto, mas o ritmo típico (12,7%) era **maior** que a média (6,1%): o ano grande
+não estava inflando nada. Agora o salto só conta quando empurra a média para longe do
+ritmo típico (salto para cima com mediana abaixo da média, ou o contrário). Os alertas
+legítimos de Picos (técnicos de enfermagem: emprego em 2025, salário em 2023) continuam.
 
 ---
 

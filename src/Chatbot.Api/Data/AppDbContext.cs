@@ -8,6 +8,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<MunicipioRef> Municipios => Set<MunicipioRef>();
     public DbSet<OcupacaoRef> Ocupacoes => Set<OcupacaoRef>();
     public DbSet<CacheConsulta> CacheConsultas => Set<CacheConsulta>();
+    public DbSet<FormadosCursoUf> FormadosCursos => Set<FormadosCursoUf>();
+    public DbSet<CursoPublicoRef> CursosPublicos => Set<CursoPublicoRef>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -44,6 +46,37 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(c => c.Payload).HasColumnName("payload").HasColumnType("jsonb");
             e.Property(c => c.CriadoEm).HasColumnName("criado_em");
             e.Property(c => c.ExpiraEm).HasColumnName("expira_em");
+        });
+
+        modelBuilder.Entity<FormadosCursoUf>(e =>
+        {
+            e.ToTable("formados_curso_uf");
+            e.HasKey(f => new { f.Ano, f.Uf, f.Cine });
+            e.Property(f => f.Ano).HasColumnName("ano");
+            e.Property(f => f.Uf).HasColumnName("uf").HasMaxLength(2);
+            e.Property(f => f.Cine).HasColumnName("cine").HasMaxLength(7);
+            e.Property(f => f.NomeCurso).HasColumnName("nome_curso").HasMaxLength(200);
+            e.Property(f => f.Concluintes).HasColumnName("concluintes");
+            e.Property(f => f.Ingressantes).HasColumnName("ingressantes");
+            e.Property(f => f.Matriculas).HasColumnName("matriculas");
+        });
+
+        modelBuilder.Entity<CursoPublicoRef>(e =>
+        {
+            e.ToTable("curso_publico");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id");
+            e.Property(c => c.Ano).HasColumnName("ano");
+            e.Property(c => c.CodigoMunicipio).HasColumnName("codigo_municipio").HasMaxLength(7);
+            e.Property(c => c.Uf).HasColumnName("uf").HasMaxLength(2);
+            e.Property(c => c.Cine).HasColumnName("cine").HasMaxLength(7);
+            e.Property(c => c.Instituicao).HasColumnName("instituicao").HasMaxLength(300);
+            e.Property(c => c.NomeCurso).HasColumnName("nome_curso").HasMaxLength(300);
+            e.Property(c => c.Presencial).HasColumnName("presencial");
+            e.Property(c => c.Concluintes).HasColumnName("concluintes");
+            e.Property(c => c.Vagas).HasColumnName("vagas");
+            e.HasIndex(c => new { c.Ano, c.CodigoMunicipio });
+            e.HasIndex(c => new { c.Ano, c.Uf });
         });
     }
 }

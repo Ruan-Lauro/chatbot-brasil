@@ -29,3 +29,31 @@ public class CacheConsulta
     public DateTimeOffset CriadoEm { get; set; }
     public DateTimeOffset ExpiraEm { get; set; }
 }
+
+/// <summary>Tabela formados_curso_uf: formados no ano por estado e curso (Censo da Educação Superior).</summary>
+public class FormadosCursoUf
+{
+    public int Ano { get; set; }
+    /// <summary>Sigla do estado; vazio para cursos sem município (só contam no total do Brasil).</summary>
+    public string Uf { get; set; } = "";
+    public string Cine { get; set; } = "";
+    public string NomeCurso { get; set; } = "";
+    public int Concluintes { get; set; }
+    public int Ingressantes { get; set; }
+    public int Matriculas { get; set; }
+}
+
+/// <summary>Tabela curso_publico: cursos de graduação públicos e gratuitos, por município.</summary>
+public class CursoPublicoRef
+{
+    public int Id { get; set; }
+    public int Ano { get; set; }
+    public string CodigoMunicipio { get; set; } = "";
+    public string Uf { get; set; } = "";
+    public string Cine { get; set; } = "";
+    public string Instituicao { get; set; } = "";
+    public string NomeCurso { get; set; } = "";
+    public bool Presencial { get; set; }
+    public int Concluintes { get; set; }
+    public int Vagas { get; set; }
+}

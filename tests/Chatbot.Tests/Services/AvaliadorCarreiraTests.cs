@@ -160,6 +160,26 @@ public class AvaliadorCarreiraTests
     }
 
     [Fact]
+    public void Sobe_e_desce_nao_e_salto_quando_o_ritmo_tipico_e_maior_que_a_media()
+    {
+        // Enfermeiros em Picos (salário real, R$ de 2025): +29%, +21%, +13%, −11%, −15%.
+        // O maior ano "explica" a variação total, mas não a infla: a mediana (12,7%) é maior que a média (6,1%).
+        var salario = new SerieTemporal("Salário médio mensal", "R$",
+        [
+            new PontoSerie(2020, 4031.97m), new PontoSerie(2021, 5202.82m), new PontoSerie(2022, 6316.68m),
+            new PontoSerie(2023, 7118.22m), new PontoSerie(2024, 6340.91m), new PontoSerie(2025, 5413.47m),
+        ]);
+        var local = new SerieEmprego(Crescendo(5000, 0.05), salario);
+
+        var avaliacao = _avaliador.Avaliar(Cenario(local: local, ipca: Crescendo(6000, 0.0, "IPCA")));
+
+        var ganho = Ind(avaliacao, "crescimento_real_salario");
+        Assert.DoesNotContain("se concentra", ganho.Interpretacao);
+        Assert.Equal(1, ganho.Pontos);
+        Assert.DoesNotContain(avaliacao.Avisos, a => a.Contains("salto"));
+    }
+
+    [Fact]
     public void Queda_abrupta_num_ano_so_pontua_pelo_ritmo_tipico()
     {
         var queda = new SerieEmprego(
@@ -222,12 +242,127 @@ public class AvaliadorCarreiraTests
         Assert.False(string.IsNullOrWhiteSpace(avaliacao.MotivoSemDados));
     }
 
-    [Fact]
-    public void Sempre_avisa_que_ainda_nao_avalia_formados_na_area()
-    {
-        var avisos = _avaliador.Avaliar(Cenario()).Avisos;
+    // ---- Fase 3: formação (Censo da Educação Superior) ----
 
-        Assert.Contains(avisos, a => a.Contains("formam", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(avisos, a => a.Contains("formais"));
+    private static readonly Ocupacao Enfermeiros = new("2235", "Enfermeiros e afins");
+
+    /// <summary>Estado com 100 mil empregos na área em 2024 (série de 2020 a 2025, crescendo 4% ao ano).</summary>
+    private static ResultadoFonte<DadosFormacao> Formacao(
+        decimal concluintesEstado, decimal concluintesBrasil = 50000, IReadOnlyList<OfertaPublica>? publicas = null, int cidadesNoEstado = 3) =>
+        ResultadoFonte<DadosFormacao>.Sucesso(
+            new DadosFormacao(2024, ["Enfermagem"], concluintesEstado, concluintesBrasil, publicas ?? [], cidadesNoEstado),
+            "INEP", DateTimeOffset.UnixEpoch);
+
+    private static decimal EmpregosEstadoEm2024 => Math.Round(100000 * (decimal)Math.Pow(1.04, 4), 4);
+
+    private static DadosCarreira ComFormacao(ResultadoFonte<DadosFormacao>? formacao) =>
+        Cenario() with { Ocupacao = Enfermeiros, Formacao = formacao };
+
+    [Fact]
+    public void Poucos_formados_para_as_vagas_do_estado_soma_ponto()
+    {
+        // 2.000 formados para ~117 mil empregos: 1,7 por 100 empregos
+        var avaliacao = _avaliador.Avaliar(ComFormacao(Formacao(2000)));
+
+        var pressao = Ind(avaliacao, "formados_por_100_empregos");
+        Assert.Equal(1, pressao.Pontos);
+        Assert.Equal(Math.Round(2000 / EmpregosEstadoEm2024 * 100, 1), pressao.Valor);
+        Assert.Contains(avaliacao.Veredito!.Motivos, m => m.Contains("se formam", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Muitos_formados_para_as_vagas_do_estado_tira_ponto()
+    {
+        // 20.000 formados para ~117 mil empregos: 17 por 100 empregos
+        var avaliacao = _avaliador.Avaliar(ComFormacao(Formacao(20000)));
+
+        var pressao = Ind(avaliacao, "formados_por_100_empregos");
+        Assert.Equal(-1, pressao.Pontos);
+        Assert.Contains("concorrência", pressao.Interpretacao, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Pressao_de_formados_compara_com_o_Brasil()
+    {
+        var avaliacao = _avaliador.Avaliar(ComFormacao(Formacao(8000)));
+
+        Assert.Contains("Brasil", Ind(avaliacao, "formados_por_100_empregos").Interpretacao);
+        Assert.NotNull(Ind(avaliacao, "formados_por_100_empregos_brasil").Valor);
+    }
+
+    [Fact]
+    public void Profissao_que_forma_muito_mais_que_as_vagas_formais_do_pais_ganha_alerta()
+    {
+        // Ex.: Direito, com ~77 formados por 100 empregos formais no Brasil (muitos autônomos).
+        var avaliacao = _avaliador.Avaliar(ComFormacao(Formacao(2000, concluintesBrasil: 700000)));
+
+        Assert.Contains("autônoma", Ind(avaliacao, "formados_por_100_empregos").Interpretacao);
+    }
+
+    [Fact]
+    public void Curso_publico_na_cidade_aparece_nos_motivos()
+    {
+        var publicas = new[] { new OfertaPublica("Universidade Federal de Juiz de Fora", "Enfermagem", "Juiz de Fora", true) };
+
+        var avaliacao = _avaliador.Avaliar(ComFormacao(Formacao(2000, publicas: publicas)));
+
+        Assert.Contains(avaliacao.Veredito!.Motivos, m => m.Contains("Universidade Federal de Juiz de Fora"));
+        Assert.Equal(1, Ind(avaliacao, "cursos_publicos_cidade").Valor);
+        Assert.Null(Ind(avaliacao, "cursos_publicos_cidade").Pontos); // estudar de graça ajuda, mas não muda o mercado
+    }
+
+    [Fact]
+    public void Muitos_cursos_viram_um_resumo_curto()
+    {
+        var formacao = ResultadoFonte<DadosFormacao>.Sucesso(
+            new DadosFormacao(2024, ["História", "Letras", "Matemática", "Biologia", "Física"], 2000, 50000, [], 3),
+            "INEP", DateTimeOffset.UnixEpoch);
+
+        var frase = Ind(_avaliador.Avaliar(ComFormacao(formacao)), "formados_por_100_empregos").Interpretacao;
+
+        Assert.Contains("História, Letras, Matemática e mais 2 cursos", frase);
+        Assert.DoesNotContain("Física", frase);
+    }
+
+    [Fact]
+    public void Sem_curso_publico_na_cidade_diz_quantas_cidades_do_estado_tem()
+    {
+        var avaliacao = _avaliador.Avaliar(ComFormacao(Formacao(2000, cidadesNoEstado: 4)));
+
+        Assert.Contains(avaliacao.Veredito!.Motivos, m => m.Contains("4 cidades"));
+    }
+
+    [Fact]
+    public void Com_formacao_avaliada_nao_avisa_mais_que_falta_avaliar_formados()
+    {
+        var avaliacao = _avaliador.Avaliar(ComFormacao(Formacao(2000)));
+
+        Assert.DoesNotContain(avaliacao.Avisos, a => a.Contains("Ainda não avaliamos"));
+        Assert.Equal(Confianca.Alta, avaliacao.Veredito!.Confianca);
+        Assert.Contains(avaliacao.Avisos, a => a.Contains("formais"));
+    }
+
+    [Fact]
+    public void Ocupacao_sem_curso_superior_nao_perde_confianca_e_explica_o_motivo()
+    {
+        // Técnicos de enfermagem se formam no ensino médio técnico, que o Censo Superior não cobre.
+        var avaliacao = _avaliador.Avaliar(Cenario() with { Formacao = null });
+
+        Assert.Equal(Confianca.Alta, avaliacao.Veredito!.Confianca);
+        Assert.DoesNotContain(avaliacao.Indicadores, i => i.Codigo == "formados_por_100_empregos");
+        Assert.Contains(avaliacao.Avisos, a => a.Contains("curso superior", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Formacao_sem_dado_vira_indicador_sem_dado_e_confianca_media()
+    {
+        var semDado = ResultadoFonte<DadosFormacao>.SemDado("Censo da Educação Superior não importado.", "INEP", DateTimeOffset.UnixEpoch);
+
+        var avaliacao = _avaliador.Avaliar(ComFormacao(semDado));
+
+        var pressao = Ind(avaliacao, "formados_por_100_empregos");
+        Assert.Equal(StatusDado.SemDado, pressao.Status);
+        Assert.Null(pressao.Pontos);
+        Assert.Equal(Confianca.Media, avaliacao.Veredito!.Confianca);
     }
 }

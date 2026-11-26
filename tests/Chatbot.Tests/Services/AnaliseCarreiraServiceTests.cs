@@ -16,6 +16,7 @@ public class AnaliseCarreiraServiceTests
     private readonly IRepositorioReferencia _repositorio = Substitute.For<IRepositorioReferencia>();
     private readonly IFonteEmprego _emprego = Substitute.For<IFonteEmprego>();
     private readonly IFonteInflacao _inflacao = Substitute.For<IFonteInflacao>();
+    private readonly IFonteEducacao _educacao = Substitute.For<IFonteEducacao>();
 
     public AnaliseCarreiraServiceTests()
     {
@@ -48,7 +49,7 @@ public class AnaliseCarreiraServiceTests
             .Returns(ResultadoFonte<SerieEmprego>.Sucesso(serie, "RAIS", Agora));
 
     private AnaliseCarreiraService Criar() =>
-        new(_repositorio, _emprego, _inflacao, new AvaliadorCarreira(new RegrasCarreira()));
+        new(_repositorio, _emprego, _inflacao, new AvaliadorCarreira(new RegrasCarreira()), _educacao);
 
     private static EmpregoQuery Query => new() { Municipio = "3136702", Anos = 5 };
 
@@ -64,6 +65,19 @@ public class AnaliseCarreiraServiceTests
         Assert.Contains(resposta.Indicadores, i => i.Codigo == "quociente_locacional" && i.Status == "ok");
         Assert.Contains(resposta.Fontes, f => f.Nome == "IPCA");
         Assert.Contains(resposta.Series, s => s.Nome.Contains("R$ de 2025"));
+    }
+
+    [Fact]
+    public async Task Formacao_do_INEP_entra_no_veredito_e_nas_fontes()
+    {
+        _educacao.ObterFormacaoAsync("3222", JuizDeFora, Arg.Any<CancellationToken>()).Returns(
+            ResultadoFonte<DadosFormacao>.Sucesso(new DadosFormacao(2024, ["Enfermagem"], 4000, 50000, [], 10),
+                "Censo da Educação Superior 2024 (INEP)", Agora));
+
+        var resposta = (await Criar().ObterAsync("3222", Query)).Valor!;
+
+        Assert.Contains(resposta.Indicadores, i => i.Codigo == "formados_por_100_empregos" && i.Status == "ok");
+        Assert.Contains(resposta.Fontes, f => f.Nome.Contains("INEP"));
     }
 
     [Fact]

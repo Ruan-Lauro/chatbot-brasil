@@ -53,6 +53,109 @@ namespace Chatbot.Api.Data.Migrations
                     b.ToTable("cache_consulta", (string)null);
                 });
 
+            modelBuilder.Entity("Chatbot.Api.Data.Entities.CursoPublicoRef", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Ano")
+                        .HasColumnType("integer")
+                        .HasColumnName("ano");
+
+                    b.Property<string>("Cine")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("cine");
+
+                    b.Property<string>("CodigoMunicipio")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("codigo_municipio");
+
+                    b.Property<int>("Concluintes")
+                        .HasColumnType("integer")
+                        .HasColumnName("concluintes");
+
+                    b.Property<string>("Instituicao")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("instituicao");
+
+                    b.Property<string>("NomeCurso")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nome_curso");
+
+                    b.Property<bool>("Presencial")
+                        .HasColumnType("boolean")
+                        .HasColumnName("presencial");
+
+                    b.Property<string>("Uf")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("uf");
+
+                    b.Property<int>("Vagas")
+                        .HasColumnType("integer")
+                        .HasColumnName("vagas");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Ano", "CodigoMunicipio");
+
+                    b.HasIndex("Ano", "Uf");
+
+                    b.ToTable("curso_publico", (string)null);
+                });
+
+            modelBuilder.Entity("Chatbot.Api.Data.Entities.FormadosCursoUf", b =>
+                {
+                    b.Property<int>("Ano")
+                        .HasColumnType("integer")
+                        .HasColumnName("ano");
+
+                    b.Property<string>("Uf")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("uf");
+
+                    b.Property<string>("Cine")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("cine");
+
+                    b.Property<int>("Concluintes")
+                        .HasColumnType("integer")
+                        .HasColumnName("concluintes");
+
+                    b.Property<int>("Ingressantes")
+                        .HasColumnType("integer")
+                        .HasColumnName("ingressantes");
+
+                    b.Property<int>("Matriculas")
+                        .HasColumnType("integer")
+                        .HasColumnName("matriculas");
+
+                    b.Property<string>("NomeCurso")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nome_curso");
+
+                    b.HasKey("Ano", "Uf", "Cine");
+
+                    b.ToTable("formados_curso_uf", (string)null);
+                });
+
             modelBuilder.Entity("Chatbot.Api.Data.Entities.MunicipioRef", b =>
                 {
                     b.Property<string>("CodigoIbge")

@@ -62,9 +62,11 @@ builder.Services.AddScoped<IFonteInflacao>(sp => ActivatorUtilities.CreateInstan
     sp, sp.GetRequiredService<SidraClient>()));
 builder.Services.AddScoped<IFonteOcupacoes>(sp => sp.GetRequiredService<DataVivaClient>());
 builder.Services.AddScoped<IFonteMunicipios>(sp => sp.GetRequiredService<IbgeLocalidadesClient>());
+builder.Services.AddScoped<IFonteEducacao, FonteEducacaoBanco>();   // Censo Superior já importado no banco
 
 // ---- Casos de uso ----
 builder.Services.AddScoped<CargaReferenciaService>();
+builder.Services.AddScoped<ImportacaoCensoSuperiorService>();
 builder.Services.AddScoped<BuscaService>();
 builder.Services.AddScoped<PerfilMunicipioService>();
 builder.Services.AddScoped<EmpregoOcupacaoService>();
@@ -130,6 +132,30 @@ builder.Services.AddOpenApi(o => o.AddDocumentTransformer((documento, _, _) =>
 builder.Services.AddHealthChecks().AddCheck<BancoHealthCheck>("postgres");
 
 var app = builder.Build();
+
+// A chave da Anthropic ainda não foi configurada neste projeto: avisa em vez de falhar só na 1ª pergunta.
+if (string.Equals(provedorIa, "Anthropic", StringComparison.OrdinalIgnoreCase)
+    && string.IsNullOrWhiteSpace(app.Configuration["Ia:ChaveAnthropic"])
+    && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")))
+{
+    app.Logger.LogWarning(
+        "Ia:Provedor é Anthropic, mas nenhuma chave foi enviada (Ia:ChaveAnthropic ou ANTHROPIC_API_KEY). " +
+        "O chat vai responder 'IA indisponível' até a chave ser configurada.");
+}
+
+// Comando de linha: importa os microdados do Censo da Educação Superior e sai, sem subir a API.
+//   dotnet run --project src/Chatbot.Api -- importar-inep C:\caminho\microdados_censo_da_educacao_superior_2024.zip
+if (args is ["importar-inep", var caminhoZip, ..])
+{
+    using var escopo = app.Services.CreateScope();
+    var db = escopo.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.MigrateAsync();
+    await using var arquivo = File.OpenRead(caminhoZip);
+    var resumo = await escopo.ServiceProvider.GetRequiredService<ImportacaoCensoSuperiorService>().ImportarAsync(arquivo);
+    app.Logger.LogInformation("Censo da Educação Superior {Ano} importado: {Formados} totais por estado e curso, {Publicos} cursos públicos.",
+        resumo.Ano, resumo.LinhasFormados, resumo.CursosPublicos);
+    return;
+}
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();

@@ -22,7 +22,12 @@ public sealed record DadosCarreira(
     SerieEmprego? TotalBrasil,
     SerieTemporal? Ipca,
     string FonteRais,
-    string? FonteIpca);
+    string? FonteIpca,
+    ResultadoFonte<DadosFormacao>? Formacao = null)
+{
+    /// <summary>A ocupação tem curso superior correspondente (senão, a formação não entra na nota).</summary>
+    public bool TemCursoSuperior => Formacao is not null;
+}
 
 /// <summary>Limites usados nas regras. Ficam num lugar só para ajustar e testar com facilidade.</summary>
 public sealed class RegrasCarreira
@@ -59,6 +64,23 @@ public sealed class RegrasCarreira
 
     /// <summary>Fração da variação do período que o ano do salto precisa explicar.</summary>
     public decimal ParticipacaoMinimaSalto { get; init; } = 0.5m;
+
+    /// <summary>
+    /// Formados por 100 empregos no estado, em relação ao Brasil na mesma profissão (Brasil = 1).
+    /// Comparar com o próprio Brasil neutraliza profissões com muito trabalho autônomo (fora da
+    /// RAIS), como Direito e Arquitetura, que teriam razão alta em qualquer lugar.
+    /// A partir deste valor: muita concorrência de recém-formados (−1).
+    /// </summary>
+    public decimal FormadosAcimaDoBrasil { get; init; } = 1.5m;
+
+    /// <summary>Até este valor: pouca concorrência de recém-formados (+1).</summary>
+    public decimal FormadosAbaixoDoBrasil { get; init; } = 0.67m;
+
+    /// <summary>
+    /// Acima disto (formados por 100 empregos formais no Brasil), a profissão forma muito mais gente
+    /// do que há de vagas com carteira: vira alerta no motivo, sem pontos extras.
+    /// </summary>
+    public decimal FormadosMuitosNoBrasil { get; init; } = 50m;
 }
 
 /// <summary>
@@ -67,7 +89,6 @@ public sealed class RegrasCarreira
 /// </summary>
 public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosCarreira>
 {
-    private const int IndicadoresAvaliados = 4;
 
     public Avaliacao Avaliar(DadosCarreira d)
     {
@@ -105,8 +126,11 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         var salario = AvaliarSalarioRelativo(d, ultimoAno, motivos, indicadores);
         var (ganhoReal, saltoSalario) = AvaliarGanhoReal(d, poucosEmpregos ? baseTendencia : d.Local, nomeBase, motivos, indicadores);
         var concentracao = AvaliarConcentracao(d, ultimoAno, volumeLocal, encolhendo: tendencia < 0, motivos, indicadores);
+        var formacao = AvaliarFormacao(d, motivos, indicadores);
 
-        int?[] pontos = [tendencia, salario, ganhoReal, concentracao];
+        int?[] pontos = d.TemCursoSuperior
+            ? [tendencia, salario, ganhoReal, concentracao, formacao]
+            : [tendencia, salario, ganhoReal, concentracao];
         var total = pontos.Sum(p => p ?? 0);
         var avaliados = pontos.Count(p => p is not null);
 
@@ -116,7 +140,7 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         var confianca = poucosEmpregos || avaliados <= 1 || baseTendencia.Vinculos.Recorte(d.Anos).Pontos.Count < 3
             ? Confianca.Baixa
-            : avaliados == IndicadoresAvaliados ? Confianca.Alta
+            : avaliados == pontos.Length ? Confianca.Alta
             : Confianca.Media;
 
         // Um salto num único ano torna a tendência menos previsível: confiança no máximo média.
@@ -128,7 +152,10 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         }
 
         if (d.Ipca is not null) avisos.Add("Salários comparados entre anos já descontam a inflação (IPCA).");
-        avisos.Add("Ainda não avaliamos quantas pessoas se formam na área (concorrência por vagas).");
+        avisos.Add(d.TemCursoSuperior
+            ? "Formados contam cursos presenciais e a distância do estado; muitos também trabalham como autônomos, fora da RAIS."
+            : "Não ligamos essa ocupação a um curso superior específico (a formação pode ser técnica, " +
+              "na prática ou dividida entre várias profissões), então não medimos a concorrência de recém-formados.");
 
         return new Avaliacao(true, new Veredito(nivel, total, confianca, motivos), indicadores, avisos);
     }
@@ -157,8 +184,7 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
             : $"Empregos diminuindo {Formatar.Percentual(-cagr.Value)} ao ano em {nomeBase}") + CompararComBrasil(cagr.Value, brasil) + ".";
 
         // Um ano fora da curva distorce o CAGR: nesse caso os pontos usam o ritmo típico.
-        var salto = serie.DetectarSalto(regras.SaltoMinimoEmprego, regras.ParticipacaoMinimaSalto);
-        var tipico = salto is null ? null : serie.MedianaVariacaoAnual();
+        var (salto, tipico) = SaltoQueDistorce(serie, cagr.Value, regras.SaltoMinimoEmprego);
         var valorPontuado = tipico is null ? valor : Percentual(tipico)!.Value;
         if (salto is not null && tipico is not null)
         {
@@ -231,8 +257,7 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
                 ? $"Salário perdendo para a inflação em {nomeBase} ({Formatar.Percentual(cagr.Value)} ao ano)."
                 : $"Salário acompanhando a inflação em {nomeBase}, sem ganho real relevante.";
 
-        var salto = real.DetectarSalto(regras.SaltoMinimoSalario, regras.ParticipacaoMinimaSalto);
-        var tipico = salto is null ? null : real.MedianaVariacaoAnual();
+        var (salto, tipico) = SaltoQueDistorce(real, cagr.Value, regras.SaltoMinimoSalario);
         var valorPontuado = tipico is null ? valor : Percentual(tipico)!.Value;
         if (salto is not null && tipico is not null)
         {
@@ -291,6 +316,107 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         indicadores.Add(new Indicador(codigo, nome, valor, "índice", StatusDado.Ok, frase, d.FonteRais, pontos));
         return pontos;
     }
+
+    /// <summary>
+    /// Concorrência de recém-formados: formados por ano para cada 100 empregos formais do estado.
+    /// Também diz onde dá para estudar de graça (sem pontos: ajuda quem vai estudar, não muda o mercado).
+    /// </summary>
+    private int? AvaliarFormacao(DadosCarreira d, List<string> motivos, List<Indicador> indicadores)
+    {
+        if (d.Formacao is null) return null;
+
+        const string codigo = "formados_por_100_empregos";
+        var nome = $"Formados por ano para cada 100 empregos formais em {d.Municipio.Uf}";
+        var fonte = d.Formacao.Fonte;
+        if (!d.Formacao.TemDados)
+        {
+            indicadores.Add(Indicador.SemDado(codigo, nome, "formados", fonte, d.Formacao.Motivo ?? "Sem dados de formação."));
+            return null;
+        }
+
+        var f = d.Formacao.Dados!;
+        var cursos = ResumirCursos(f.Cursos);
+        var empregosEstado = ValorNoAnoOuUltimo(d.Estado?.Vinculos, f.Ano);
+        var empregosBrasil = ValorNoAnoOuUltimo(d.Brasil?.Vinculos, f.Ano);
+        var pressaoBrasil = PorCem(f.ConcluintesBrasil, empregosBrasil);
+        indicadores.Add(Indicador.Informativo("formados_ano_estado", $"Formados em {cursos} em {d.Municipio.Uf} ({f.Ano})",
+            f.ConcluintesEstado, "pessoas", fonte));
+        indicadores.Add(Indicador.Informativo("formados_por_100_empregos_brasil",
+            $"Formados por ano para cada 100 empregos formais no Brasil ({f.Ano})", pressaoBrasil, "formados", fonte));
+
+        var pressao = PorCem(f.ConcluintesEstado, empregosEstado);
+        int? pontos = null;
+        if (pressao is null)
+        {
+            indicadores.Add(Indicador.SemDado(codigo, nome, "formados", fonte, "Sem o número de empregos da área no estado."));
+        }
+        else
+        {
+            var valor = pressao.Value;
+            var relativo = pressaoBrasil is > 0 ? valor / pressaoBrasil.Value : (decimal?)null;
+            pontos = relativo is null ? 0
+                : relativo >= regras.FormadosAcimaDoBrasil ? -1
+                : relativo <= regras.FormadosAbaixoDoBrasil ? 1
+                : 0;
+            var frase = $"Em {d.Municipio.Uf} se formam {Formatar.Numero(f.ConcluintesEstado)} pessoas por ano em {cursos}: " +
+                        $"{Formatar.Decimal1(valor)} para cada 100 empregos formais da área";
+            frase += pressaoBrasil is null ? "." : pontos switch
+            {
+                1 => $", menos que no Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): pouca concorrência de recém-formados.",
+                -1 => $", mais que no Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): muita concorrência de recém-formados pelas vagas.",
+                _ => $", parecido com o Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): concorrência na média do país.",
+            };
+            if (pressaoBrasil >= regras.FormadosMuitosNoBrasil)
+                frase += " Mesmo no país, se forma muita gente para cada vaga com carteira: boa parte trabalha como autônoma.";
+            motivos.Add(frase);
+            indicadores.Add(new Indicador(codigo, nome, valor, "formados", StatusDado.Ok, frase, $"{fonte}; {d.FonteRais}", pontos));
+        }
+
+        // Onde estudar de graça.
+        var publicas = f.PublicasNaCidade;
+        indicadores.Add(Indicador.Informativo("cursos_publicos_cidade", $"Cursos públicos e gratuitos em {d.Municipio.Nome}",
+            publicas.Count, "cursos", fonte));
+        if (publicas.Count > 0)
+        {
+            var lista = string.Join("; ", publicas.Select(p => $"{p.Curso}, {p.Instituicao}{(p.Presencial ? "" : ", a distância")}"));
+            motivos.Add($"Dá para estudar de graça em {d.Municipio.Nome}: {lista}.");
+        }
+        else
+        {
+            motivos.Add(f.CidadesComPublicaNoEstado > 0
+                ? $"Não há curso público na área em {d.Municipio.Nome}; em {d.Municipio.Uf}, {f.CidadesComPublicaNoEstado} cidades têm."
+                : $"Não há curso público presencial na área em {d.Municipio.Uf}.");
+        }
+
+        return pontos;
+    }
+
+    /// <summary>
+    /// Um salto só distorce o resultado quando empurra a média do período para longe do ritmo
+    /// típico: salto para cima com mediana abaixo da média, ou para baixo com mediana acima.
+    /// Uma série que sobe vários anos e depois cai (ex.: salário em Picos) não é salto.
+    /// </summary>
+    private (Salto? Salto, decimal? Tipico) SaltoQueDistorce(SerieTemporal serie, decimal cagr, decimal variacaoMinima)
+    {
+        var salto = serie.DetectarSalto(variacaoMinima, regras.ParticipacaoMinimaSalto);
+        var tipico = salto is null ? null : serie.MedianaVariacaoAnual();
+        if (salto is null || tipico is null) return (null, null);
+
+        var distorce = salto.Taxa > 0 ? tipico < cagr : tipico > cagr;
+        return distorce ? (salto, tipico) : (null, null);
+    }
+
+    /// <summary>Os cursos com mais formados primeiro; acima de 3, resume ("e mais 38 cursos").</summary>
+    private static string ResumirCursos(IReadOnlyList<string> cursos) =>
+        cursos.Count <= 3
+            ? string.Join(", ", cursos)
+            : $"{string.Join(", ", cursos.Take(3))} e mais {cursos.Count - 3} cursos";
+
+    private static decimal? ValorNoAnoOuUltimo(SerieTemporal? serie, int ano) =>
+        ValorNoAno(serie, ano) ?? serie?.Ultimo?.Valor;
+
+    private static decimal? PorCem(decimal formados, decimal? empregos) =>
+        empregos is > 0 ? Math.Round(formados / empregos.Value * 100, 1) : null;
 
     private static decimal? Percentual(decimal? taxa) => Mapeamento.Percentual(taxa);
 

@@ -23,7 +23,8 @@ public sealed class AnaliseCarreiraService(
     IRepositorioReferencia repositorio,
     IFonteEmprego fonteEmprego,
     IFonteInflacao fonteInflacao,
-    IAvaliador<DadosCarreira> avaliador) : IAnaliseCarreiraService
+    IAvaliador<DadosCarreira> avaliador,
+    IFonteEducacao? fonteEducacao = null) : IAnaliseCarreiraService
 {
     public async Task<ResultadoServico<AnaliseCarreiraResponse>> ObterAsync(
         string cboFamilia, EmpregoQuery query, CancellationToken ct = default)
@@ -49,11 +50,12 @@ public sealed class AnaliseCarreiraService(
         var totalLocal = await fonteEmprego.ObterSerieTotalAsync(municipio, ct);
         var totalBrasil = await fonteEmprego.ObterSerieTotalAsync(Localidade.Brasil, ct);
         var ipca = await fonteInflacao.ObterIpcaAnualAsync(ct);
+        var formacao = fonteEducacao is null ? null : await fonteEducacao.ObterFormacaoAsync(cboFamilia, municipio, ct);
 
         var dados = new DadosCarreira(
             ocupacao, municipio, query.Anos,
             local.Dados, estado.Dados, brasil.Dados, totalLocal.Dados, totalBrasil.Dados, ipca.Dados,
-            local.Fonte, ipca.TemDados ? ipca.Fonte : null);
+            local.Fonte, ipca.TemDados ? ipca.Fonte : null, formacao);
 
         var avaliacao = avaliador.Avaliar(dados);
         if (!avaliacao.DadosSuficientes)
@@ -68,6 +70,7 @@ public sealed class AnaliseCarreiraService(
 
         var fontes = new List<FonteDto> { local.ParaFonte(vinculos.Periodo) };
         if (ipca.TemDados) fontes.Add(ipca.ParaFonte(salario.Periodo));
+        if (formacao is { TemDados: true }) fontes.Add(formacao.ParaFonte(formacao.Dados!.Ano.ToString()));
 
         return ResultadoServico<AnaliseCarreiraResponse>.Ok(new AnaliseCarreiraResponse(
             ocupacao.ParaDto(),

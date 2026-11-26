@@ -21,7 +21,7 @@ flowchart TB
         AG --> S
         AG --> LM["IModeloLinguagem<br/>Ollama ou Anthropic"]
         S --> AV["Analise<br/>CalculadoraIndicadores<br/>AvaliadorCarreira"]
-        S --> R["Data<br/>RepositorioReferencia"]
+        S --> R["Data<br/>RepositorioReferencia<br/>FonteEducacaoBanco"]
         S --> FC["Integrations/Cache<br/>decorators com cache"]
         FC --> CL["Integrations<br/>DataVivaClient · SidraClient<br/>IbgeLocalidadesClient"]
         FC --> CD["CacheDados<br/>memória + PostgreSQL"]
@@ -29,7 +29,8 @@ flowchart TB
 
     LM -->|HTTP local · padrão| OL["Ollama<br/>qwen3.5:4b"]
     LM -.->|SDK oficial · Ia:Provedor=Anthropic| AN["API Anthropic<br/>claude-opus-5-5"]
-    R --> PG[("PostgreSQL<br/>municipio_ref · ocupacao_ref<br/>cache_consulta")]
+    R --> PG[("PostgreSQL<br/>municipio_ref · ocupacao_ref<br/>cache_consulta<br/>formados_curso_uf · curso_publico")]
+    INEP["Microdados INEP<br/>zip anual"] -->|comando importar-inep| PG
     CD --> PG
     CL -->|HTTPS + retry/timeout| EXT["APIs públicas<br/>DataViva · IBGE/SIDRA"]
 ```
@@ -49,10 +50,11 @@ internet e sem banco.
 | `DTOs/` | Contratos da API: o formato exato do JSON que entra e sai | `BuscaQuery`, `EmpregoQuery`, `AnaliseCarreiraResponse`, `VereditoDto` |
 | `Services/` | Casos de uso: juntam fontes, repositório e análise | `AnaliseCarreiraService`, `EmpregoOcupacaoService`, `PerfilMunicipioService`, `BuscaService` |
 | `Services/Analise/` | A lógica de economista: fórmulas e regras do veredito | `CalculadoraIndicadores`, `AvaliadorCarreira`, `RegrasCarreira` |
-| `Models/` | Domínio: objetos com regras próprias, sem dependências | `Municipio`, `Ocupacao`, `Localidade`, `SerieTemporal`, `Veredito`, `ResultadoFonte<T>` |
-| `Integrations/` | Clientes das APIs externas, atrás de interfaces | `IFonteEmprego`, `IFonteDemografia`, `IFonteInflacao`, `DataVivaClient`, `SidraClient` |
+| `Models/` | Domínio: objetos com regras próprias, sem dependências | `Municipio`, `Ocupacao`, `Localidade`, `SerieTemporal`, `Veredito`, `ResultadoFonte<T>`, `DadosFormacao`, `CursosDaOcupacao` |
+| `Integrations/` | Clientes das APIs externas, atrás de interfaces | `IFonteEmprego`, `IFonteDemografia`, `IFonteInflacao`, `IFonteEducacao`, `DataVivaClient`, `SidraClient` |
+| `Integrations/Inep/` | Leitura dos microdados do Censo da Educação Superior (CSV Latin-1 dentro do zip) | `LeitorCensoSuperior` |
 | `Integrations/Cache/` | Cache na frente das fontes, sem que elas saibam | `CacheDados`, `FonteEmpregoComCache`, `CacheDeFonte` |
-| `Data/` | EF Core: tabelas, migrations, busca por nome e carga inicial | `AppDbContext`, `RepositorioReferencia`, `InicializacaoBancoHostedService` |
+| `Data/` | EF Core: tabelas, migrations, busca por nome, carga inicial e dados do INEP importados | `AppDbContext`, `RepositorioReferencia`, `FonteEducacaoBanco`, `InicializacaoBancoHostedService` |
 | `Configuration/` | Configuração tipada lida do `appsettings.json` | `CacheOptions`, `FontesOptions` |
 
 ### DTO × Model × Entity
@@ -212,12 +214,36 @@ erDiagram
         timestamptz criado_em
         timestamptz expira_em
     }
+    formados_curso_uf {
+        int ano PK
+        varchar uf PK "vazio = curso sem município"
+        varchar cine PK "código do curso, ex.: 0913E01"
+        varchar nome_curso
+        int concluintes
+        int ingressantes
+        int matriculas
+    }
+    curso_publico {
+        int id PK
+        int ano
+        varchar codigo_municipio "7 dígitos"
+        varchar uf
+        varchar cine
+        varchar instituicao "ex.: Universidade Federal do Piauí (UFPI)"
+        varchar nome_curso
+        bool presencial
+        int concluintes
+        int vagas
+    }
 ```
 
 - `municipio_ref` (5.571 linhas) e `ocupacao_ref` (2.694 linhas) são carregadas
   automaticamente na primeira execução, pela `InicializacaoBancoHostedService`.
 - `cache_consulta` guarda as séries em `jsonb`. Validade: RAIS 30 dias, população 90,
   IPCA 30.
+- `formados_curso_uf` (~6.300 linhas por ano) e `curso_publico` (~17.700) vêm do Censo da
+  Educação Superior do INEP, importado por comando (veja "Como rodar"). Só guardam totais:
+  o arquivo original tem 720 mil linhas e 453 MB.
 - As migrations ficam em `Data/Migrations` e são aplicadas sozinhas em desenvolvimento.
 
 ### Cache em duas camadas
@@ -280,16 +306,16 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **243 testes**, que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **282 testes**, que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
 |---|---|---|
-| Models | 52 | Regras puras: validação de códigos, CAGR com anos faltando, detector de salto, mediana, normalização de texto |
+| Models | 61 | Regras puras: validação de códigos, CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-para curso → ocupação |
 | DTOs | 12 | Validação das requisições (`DataAnnotations`) |
-| Integrations | 34 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`) e cache |
-| Data | 12 | Busca por nome com EF Core InMemory |
-| Services | 49 | Calculadora, avaliador e casos de uso com fontes falsas (NSubstitute) |
+| Integrations | 44 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitor dos microdados do INEP (amostras com linhas reais) |
+| Data | 18 | Busca por nome e dados de formação com EF Core InMemory |
+| Services | 63 | Calculadora, avaliador, importação do INEP e casos de uso com fontes falsas (NSubstitute) |
 | Agent | 61 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (inclusive os erros reais da IA viraram casos de teste) |
 | Api | 23 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON, chat e troca de provedor de IA |
 
@@ -348,10 +374,30 @@ sequenceDiagram
 - Erros do SDK (chave inválida, limite de uso, rede) viram `ModeloIndisponivelException`, então o
   agente se comporta igual com qualquer provedor.
 
+> ⚠️ A chave da API da Anthropic ainda não foi enviada: o provedor só foi testado com respostas gravadas.
+
+## Formação superior (Fase 3)
+
+```mermaid
+flowchart LR
+    ZIP["zip do INEP<br/>453 MB, 720 mil linhas"] -->|importar-inep| L["LeitorCensoSuperior<br/>soma por estado e curso<br/>separa cursos públicos gratuitos"]
+    L --> T[("formados_curso_uf<br/>curso_publico")]
+    T --> F["FonteEducacaoBanco<br/>(IFonteEducacao)"]
+    M["CursosDaOcupacao<br/>família CBO → cursos CINE"] --> F
+    F --> A["AvaliadorCarreira<br/>formados por 100 empregos<br/>estado vs. Brasil"]
+```
+
+- Os microdados são um arquivo anual, não uma API: por isso não há cliente HTTP nem cache.
+  O comando lê os CSVs direto de dentro do zip e grava só os totais (importa em ~16 s).
+- `CursosDaOcupacao` é um de-para feito à mão (~57 famílias CBO). Cada curso pertence a uma
+  família só, e códigos de 4 dígitos valem como prefixo (licenciaturas = `0114`/`0115`).
+- Ocupação sem curso ligado (ex.: técnicos) devolve `null`: a formação fica fora da nota e
+  a confiança não cai. Censo não importado devolve `SemDado`: a confiança cai para média.
+
 ### Próximos passos da arquitetura
 
 - Teto diário de gasto com IA (tabela `uso_ia`).
-- Novas fontes (INEP, BrasilAPI, CAGED) entram como novas interfaces em
+- Novas fontes (BrasilAPI, CAGED) entram como novas interfaces em
   `Integrations/`, com cache pelo mesmo decorator, e novos avaliadores pela `IAvaliador<T>`.
 
 ## Como rodar
@@ -365,6 +411,13 @@ docker compose up -d
 
 ```powershell
 dotnet run --project src/Chatbot.Api --launch-profile http
+```
+
+Para a parte de formação (Fase 3), baixe o zip dos microdados do Censo da Educação Superior
+no site do INEP e importe uma vez (o caminho é um exemplo):
+
+```powershell
+dotnet run --project src/Chatbot.Api -- importar-inep "C:\Downloads\microdados_censo_da_educacao_superior_2024.zip"
 ```
 
 Depois, abra **http://localhost:5029/swagger**. Na primeira execução a API cria as

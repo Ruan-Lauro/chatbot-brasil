@@ -509,3 +509,36 @@ saltou +30% só em 2023 (provável piso nacional da enfermagem).
   recusa no servidor; `Ia:Modelo` foi renomeado para `Ia:ModeloOllama`.
 - `user-secrets` habilitado no projeto para a chave (`Ia:ChaveAnthropic`).
 - **Pendente:** teste com chave real e teto diário de gasto.
+- ⚠️ **A chave da API da Anthropic não foi enviada** pelo dono do projeto: o provedor só
+  foi testado com respostas gravadas. A API registra um aviso ao iniciar se
+  `Ia:Provedor` for `Anthropic` sem `Ia:ChaveAnthropic` nem `ANTHROPIC_API_KEY`.
+
+## 15. Registro da Fase 3 — Educação (26/11/2026)
+
+**Fonte:** microdados do Censo da Educação Superior 2024 (INEP), zip de 457 MB baixado com
+autorização do dono do projeto. O DataViva só tem ensino superior de 2009 a 2014. Não há
+API: o comando `importar-inep` lê os CSVs (Latin-1, ";") direto do zip e grava os totais
+em `formados_curso_uf` e `curso_publico` (~16 s).
+
+**Decisões:**
+- Ensino a distância conta: no arquivo de 2024 cada polo tem seu município, então os
+  formados a distância entram no estado onde estudaram. Cursos sem município (473
+  formados) entram só no total do Brasil. Cursos sequenciais ficam de fora.
+- De-para curso → família CBO feito à mão (`CursosDaOcupacao`), um curso por família.
+- Pontos pela **comparação com o Brasil na mesma profissão** (≥ 1,5× → −1; ≤ 0,67× → +1),
+  não por limite fixo: a razão formados/empregos formais vai de 9 (Pedagogia) a 77
+  (Direito) no próprio Brasil, por causa do trabalho autônomo fora da RAIS.
+- "Estudar de graça": só rede pública **e** gratuita; presencial primeiro, até 5 cursos.
+- Ocupação sem curso ligado: formação fica fora e a confiança não cai (antes, todas as
+  respostas avisavam "ainda não avaliamos quantas pessoas se formam").
+- A confiança alta passou a exigir todos os indicadores **que se aplicam**.
+
+**Ajuste no detector de salto:** salário real dos enfermeiros em Picos (+29%, +21%, +13%,
+−11%, −15%) era marcado como salto, embora o ritmo típico (12,7%) fosse maior que a
+média (6,1%). Agora o salto só conta quando empurra a média para longe do ritmo típico.
+Os seis casos reais anteriores mantiveram o veredito.
+
+**Aviso registrado:** a chave da API da Anthropic não foi enviada; a Fase 2b segue sem
+teste com a IA real.
+
+**Testes:** 282 passando.

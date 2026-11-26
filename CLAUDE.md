@@ -11,6 +11,8 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - API: `dotnet run --project src/Chatbot.Api --launch-profile http` → http://localhost:5029
   (Swagger para testar em `/swagger`, alternativa em `/scalar`; na 1ª execução aplica migrations e carrega municípios/ocupações)
 - Testes: `dotnet test` (pare a API antes: o executável em uso trava o build)
+- Importar o Censo da Educação Superior (INEP): `dotnet run --project src/Chatbot.Api -- importar-inep <zip>`
+  (zip dos microdados do site do INEP; importa em ~16 s e substitui o ano)
 - Nova migration: `dotnet ef migrations add <Nome> --project src/Chatbot.Api --output-dir Data/Migrations`
 
 ## Particularidades das fontes
@@ -20,6 +22,9 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - RAIS por família CBO (4 dígitos), não por ocupação (6 dígitos).
 - Estado no DataViva: `nivel=estado&loc=31` (código IBGE da UF). Brasil: `nivel=regiao` sem `loc` (soma das 5 regiões).
 - IPCA: SIDRA tabela 1737, variável 2266, mensal; usamos a média anual só de anos com 12 meses.
+- INEP: CSV em Latin-1 com ";" e campos entre aspas; código do curso é CINE (`0913E01` = Enfermagem).
+  De-para curso → família CBO em `CursosDaOcupacao` (um curso por família; 4 dígitos = prefixo).
+  Concorrência de formados é comparada com o Brasil na mesma profissão, nunca por limite fixo.
 - Regras do veredito ficam em `RegrasCarreira` (Services/Analise); a tabela de pontos está em docs/FASES.md.
 - Séries com salto num único ano (`SerieTemporal.DetectarSalto`) pontuam pela mediana das variações
   anuais, não pelo CAGR; sempre testar regra nova com séries reais (ver caso de Picos em docs/FASES.md).
@@ -44,6 +49,7 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - IA atrás de `IModeloLinguagem`. Provedor em `Ia:Provedor`: `Ollama` (local, padrão, modelo em
   `Ia:ModeloOllama`) ou `Anthropic` (SDK oficial `Anthropic`, modelo em `Ia:ModeloAnthropic`,
   chave em user-secrets `Ia:ChaveAnthropic` ou `ANTHROPIC_API_KEY`).
+  **A chave ainda não foi enviada**: o provedor Anthropic só foi testado com fixture, nunca com a IA real.
 - Fluxo fixo em 2 chamadas: extrair JSON validado por esquema → C# calcula → IA redige.
   Avisos obrigatórios são colados pelo código; números do texto da IA são conferidos.
 - Agente em `Agent/`: `AgenteChat` orquestra; prompts em `Agent/Prompts/*.md` (recurso embutido).

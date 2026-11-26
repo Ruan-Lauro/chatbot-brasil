@@ -36,3 +36,13 @@ public interface IFonteMunicipios
 {
     Task<ResultadoFonte<IReadOnlyList<Municipio>>> ListarMunicipiosAsync(CancellationToken ct = default);
 }
+
+/// <summary>Formação superior na área (Censo da Educação Superior / INEP, importado para o banco).</summary>
+public interface IFonteEducacao
+{
+    /// <summary>
+    /// Formados por ano e cursos públicos ligados à família CBO. <c>null</c> quando a ocupação
+    /// não tem curso superior correspondente (ex.: técnicos, que se formam no ensino médio técnico).
+    /// </summary>
+    Task<ResultadoFonte<DadosFormacao>?> ObterFormacaoAsync(string cboFamilia, Municipio municipio, CancellationToken ct = default);
+}
