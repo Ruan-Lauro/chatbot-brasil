@@ -1,4 +1,7 @@
+using System.Threading.RateLimiting;
+using Chatbot.Api.Agent;
 using Chatbot.Api.Configuration;
+using Chatbot.Api.Controllers;
 using Chatbot.Api.Data;
 using Chatbot.Api.Integrations;
 using Chatbot.Api.Integrations.Cache;
@@ -67,7 +70,32 @@ builder.Services.AddScoped<PerfilMunicipioService>();
 builder.Services.AddScoped<EmpregoOcupacaoService>();
 builder.Services.AddSingleton(builder.Configuration.GetSection("RegrasCarreira").Get<RegrasCarreira>() ?? new RegrasCarreira());
 builder.Services.AddSingleton<IAvaliador<DadosCarreira>, AvaliadorCarreira>();
-builder.Services.AddScoped<AnaliseCarreiraService>();
+builder.Services.AddScoped<IAnaliseCarreiraService, AnaliseCarreiraService>();
+
+// ---- Agente de chat (Fase 2): IA local via Ollama ----
+builder.Services.Configure<IaOptions>(builder.Configuration.GetSection(IaOptions.Secao));
+builder.Services.AddHttpClient<IModeloLinguagem, OllamaModeloLinguagem>((sp, http) =>
+{
+    var ia = sp.GetRequiredService<IOptions<IaOptions>>().Value;
+    http.BaseAddress = new Uri(ia.UrlOllama);
+    http.Timeout = TimeSpan.FromSeconds(ia.TimeoutSegundos);
+});
+builder.Services.AddScoped<ExtratorIntencao>();
+builder.Services.AddScoped<RedatorResposta>();
+builder.Services.AddScoped<AgenteChat>();
+
+// Limite de perguntas por IP: protege a máquina (IA local) e, no futuro, o custo da IA na nuvem.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy(ChatController.PoliticaLimite, contexto => RateLimitPartition.GetFixedWindowLimiter(
+        contexto.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("Chat:PerguntasPorHora", 30),
+            Window = TimeSpan.FromHours(1),
+        }));
+});
 builder.Services.AddHostedService<InicializacaoBancoHostedService>();
 
 // ---- API ----
@@ -102,6 +130,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseRateLimiter();
 app.MapControllers();
 app.MapHealthChecks("/health");
 

@@ -381,7 +381,7 @@ na hora do deploy (fase 6), porque esses planos mudam com frequência.
 |---|---|---|
 | **0 — Base** ✅ | Reorganizar em `src/` + `tests/`; Docker Postgres; EF Core + migrations; `municipio_ref`/`ocupacao_ref`; clientes DataViva e SIDRA com cache; endpoints de busca e perfil | ✅ Concluída em 26/11/2026 — ver seção 11 |
 | **1 — Cérebro** ✅ | `SerieTemporal`, `CalculadoraIndicadores`, `AvaliadorCarreira`, `AnaliseCarreiraService`, endpoint de análise | ✅ Concluída em 26/11/2026 — ver seção 12 |
-| **2 — Agente** | `IModeloLinguagem` + `OllamaModeloLinguagem`, fluxo extrair → calcular → redigir, validação de números, resposta "sem dados" | `POST /chat` responde perguntas livres com IA local |
+| **2 — Agente** ✅ | `IModeloLinguagem` + `OllamaModeloLinguagem`, fluxo extrair → calcular → redigir, validação de números, resposta "sem dados" | ✅ Concluída em 26/11/2026 — ver seção 13 |
 | 2b — Nuvem | `AnthropicModeloLinguagem` + limites de custo | Mesmo chat trocando só a configuração |
 | 3 — Educação | INEP → Postgres; tabela curso→CBO | "Muita gente se formando?" |
 | 4 — Negócio | BrasilAPI, `AvaliadorSetor` | Análise por CNAE/CNPJ |
@@ -458,3 +458,30 @@ confiança cai. Na primeira consulta de uma cidade leva alguns segundos; repetid
 - Concorrência por vagas (quantas pessoas se formam na área): Fase 3, com o INEP. O
   bot já avisa que isso ainda não é avaliado.
 - A IA que traduz essa resposta em conversa: Fase 2.
+
+## 13. Registro da Fase 2 (26/11/2026)
+
+**Entregue:** `POST /api/v1/chat` com IA local (Ollama, `qwen3.5:4b`, raciocínio
+desligado), 222 testes no total. Detalhes do fluxo em [ARQUITETURA.md](ARQUITETURA.md)
+e resultados reais em [FASES.md](FASES.md).
+
+**Decisões tomadas durante a fase:**
+- **Fluxo fixo em 2 chamadas** (extrair → código → redigir), sem loop de ferramentas.
+- **Saída estruturada** (campo `format` do Ollama com esquema JSON) na extração.
+- **O código corrige a IA:** período lido da pergunta quando a IA esquece; nome de
+  profissão escrito na pergunta tem prioridade; palavras da pergunta como plano B na
+  busca da profissão; UF deduzida pela IA só vale se bater com a cidade.
+- **Validador de números:** texto da IA com número que não está nos fatos é descartado
+  e substituído pelo texto padrão (veredito + motivos).
+- **Avisos colados pelo código** (emprego formal, "não é recomendação", confiança baixa).
+- **Motivos reescritos por extenso** ("menos que a média do Brasil"), porque a forma
+  curta "(abaixo do Brasil: X%)" foi lida ao contrário pela IA.
+- **Rate limit** de 30 perguntas por hora por IP.
+- **`ChatRequest` sem histórico** por enquanto: cada pergunta é independente (menos
+  tokens e nenhum estado no servidor).
+
+**Desempenho medido:** ~45–50 s por pergunta completa e ~15 s quando a resposta sai sem
+a 2ª chamada (CPU Ryzen 7 5700U, sem GPU).
+
+**Limite conhecido:** frases sem números não são verificáveis automaticamente; a resposta
+sempre traz também o veredito e os motivos estruturados, gerados pelo código.

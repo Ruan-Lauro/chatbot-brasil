@@ -1,6 +1,6 @@
 # Arquitetura — "Vale a pena?"
 
-> Como o sistema está construído hoje (fim da Fase 1) e para onde vai. O roteiro de fases,
+> Como o sistema está construído hoje (fim da Fase 2) e para onde vai. O roteiro de fases,
 > os dados e as regras de análise estão em [FASES.md](FASES.md); o histórico de decisões
 > está em [DECISOES.md](DECISOES.md). Atualizado em 26/11/2026.
 
@@ -8,28 +8,29 @@
 
 API REST em **.NET 10 / ASP.NET Core** que busca dados públicos (RAIS via DataViva e
 IBGE), guarda em cache no **PostgreSQL**, calcula indicadores e devolve um veredito.
-A IA (Fase 2) entra por cima disso, usando os mesmos serviços.
+O agente de chat (Fase 2) entra por cima disso: a IA entende a pergunta e explica o
+resultado, mas usa os mesmos serviços da API.
 
 ```mermaid
 flowchart TB
-    U["Usuário<br/>Swagger · front · chat"] -->|HTTP JSON| C
+    U["Usuário<br/>Swagger · front"] -->|HTTP JSON| C
 
     subgraph API["Chatbot.Api (ASP.NET Core)"]
         C["Controllers<br/>recebem HTTP e validam"] --> S["Services<br/>casos de uso"]
+        C -->|POST /chat| AG["Agent<br/>AgenteChat · Extrator · Redator"]
+        AG --> S
+        AG --> LM["IModeloLinguagem<br/>OllamaModeloLinguagem"]
         S --> AV["Analise<br/>CalculadoraIndicadores<br/>AvaliadorCarreira"]
         S --> R["Data<br/>RepositorioReferencia"]
         S --> FC["Integrations/Cache<br/>decorators com cache"]
         FC --> CL["Integrations<br/>DataVivaClient · SidraClient<br/>IbgeLocalidadesClient"]
         FC --> CD["CacheDados<br/>memória + PostgreSQL"]
-        AG["Agent (Fase 2)<br/>IA local ou nuvem"] -.-> S
     end
 
+    LM -->|HTTP local| OL["Ollama<br/>qwen3.5:4b"]
     R --> PG[("PostgreSQL<br/>municipio_ref · ocupacao_ref<br/>cache_consulta")]
     CD --> PG
     CL -->|HTTPS + retry/timeout| EXT["APIs públicas<br/>DataViva · IBGE/SIDRA"]
-
-    classDef futuro stroke-dasharray: 5 5
-    class AG futuro
 ```
 
 **Regra de dependência:** as setas só apontam "para dentro". Controllers conhecem
@@ -41,7 +42,9 @@ internet e sem banco.
 
 | Pasta | Responsabilidade | Principais classes |
 |---|---|---|
-| `Controllers/` | Recebe HTTP, valida parâmetros, traduz o resultado em código HTTP | `MunicipiosController`, `OcupacoesController`, `ApiControllerBase` |
+| `Controllers/` | Recebe HTTP, valida parâmetros, traduz o resultado em código HTTP | `MunicipiosController`, `OcupacoesController`, `ChatController`, `ApiControllerBase` |
+| `Agent/` | O chat: IA entende a pergunta, código resolve e calcula, IA explica, código confere | `AgenteChat`, `ExtratorIntencao`, `RedatorResposta`, `ValidadorNumeros`, `IModeloLinguagem`, `OllamaModeloLinguagem` |
+| `Agent/Prompts/` | Textos de instrução da IA, versionados e embutidos no executável | `extracao.md`, `redacao.md` |
 | `DTOs/` | Contratos da API: o formato exato do JSON que entra e sai | `BuscaQuery`, `EmpregoQuery`, `AnaliseCarreiraResponse`, `VereditoDto` |
 | `Services/` | Casos de uso: juntam fontes, repositório e análise | `AnaliseCarreiraService`, `EmpregoOcupacaoService`, `PerfilMunicipioService`, `BuscaService` |
 | `Services/Analise/` | A lógica de economista: fórmulas e regras do veredito | `CalculadoraIndicadores`, `AvaliadorCarreira`, `RegrasCarreira` |
@@ -71,6 +74,7 @@ chatbot/
 ├─ docs/                           ESTUDO · FASES · ARQUITETURA · DECISOES
 ├─ src/Chatbot.Api/
 │  ├─ Program.cs                   injeção de dependência, cache, resiliência, Swagger
+│  ├─ Agent/                       (+ Prompts/)  agente de chat
 │  ├─ Controllers/
 │  ├─ DTOs/Requests · DTOs/Responses
 │  ├─ Models/                      (+ Enums/)
@@ -79,8 +83,8 @@ chatbot/
 │  ├─ Data/                        (+ Entities/ · Migrations/)
 │  └─ Configuration/
 └─ tests/Chatbot.Tests/
-   ├─ Models/ · DTOs/ · Integrations/ · Data/ · Services/ · Api/
-   ├─ Apoio/                       HttpFalso, ApiDeTeste, BancoDeTeste, CacheFalso
+   ├─ Models/ · DTOs/ · Integrations/ · Data/ · Services/ · Agent/ · Api/
+   ├─ Apoio/                       HttpFalso, ApiDeTeste, BancoDeTeste, CacheFalso, ModeloFalso
    └─ Fixtures/                    respostas reais das APIs salvas em arquivo
 ```
 
@@ -137,6 +141,8 @@ sequenceDiagram
 | **Interface + injeção de dependência** | `IFonteEmprego`, `IFonteDemografia`, `IRepositorioReferencia` registradas no `Program.cs` | Trocar a implementação (fonte real, cache, falsa nos testes) sem mexer em quem usa |
 | **Decorator** | `FonteEmpregoComCache` envolve `DataVivaClient` | Colocar cache sem alterar o cliente HTTP, que nem sabe que o cache existe |
 | **Strategy** | `IAvaliador<TDados>` → `AvaliadorCarreira` (e `AvaliadorSetor` na Fase 4) | Regras de análise diferentes atrás do mesmo contrato |
+| **Strategy (provedor de IA)** | `IModeloLinguagem` → `OllamaModeloLinguagem` (e `AnthropicModeloLinguagem` na Fase 2b) | Trocar a IA local pela da nuvem só na configuração; nos testes entra uma IA falsa |
+| **Fallback / degradação graciosa** | `RedatorResposta.TextoPadrao`, cache vencido, indicadores `sem_dado` | O sistema continua respondendo quando uma peça falha (IA, fonte de dados) |
 | **Herança / classe base** | `ClienteHttpBase` → `DataVivaClient`, `SidraClient`, `IbgeLocalidadesClient` | Tratar rede, timeout e JSON inválido num lugar só |
 | **Repository** | `RepositorioReferencia` | Isolar consultas do EF Core e a lógica de busca por nome |
 | **Result object** | `ResultadoFonte<T>`, `ResultadoServico<T>` | Representar "sem dado" e "fonte fora" como valores, não como exceções |
@@ -239,7 +245,7 @@ Prefixo `/api/v1`, JSON em camelCase, erros em **ProblemDetails**.
 | GET | `/ocupacoes?busca=tecnico enfermagem` | Nome → família CBO | 0 ✅ |
 | GET | `/ocupacoes/{cbo}/emprego?municipio=&anos=` | Séries de emprego e salário | 0 ✅ |
 | GET | `/ocupacoes/{cbo}/analise?municipio=&anos=` | **Veredito "vale a pena?"** | 1 ✅ |
-| POST | `/chat` | Pergunta livre respondida pela IA | 2 ⏳ |
+| POST | `/chat` | Pergunta livre respondida pela IA (limite de 30 por hora por IP) | 2 ✅ |
 | GET | `/setores/{cnae}/analise?municipio=` | Análise de setor | 4 ⏳ |
 | GET | `/empresas/{cnpj}/analise` | Análise do mercado de uma empresa | 4 ⏳ |
 | GET | `/health` | Banco acessível? | 0 ✅ |
@@ -256,6 +262,8 @@ iniciada pelo Visual Studio ou pelo `dotnet run`.
    família `3222`.
 3. Em `GET /api/v1/ocupacoes/{cbo}/analise`, preencha `cbo = 3222`,
    `Municipio = 3136702` e execute para ver o veredito.
+4. Em `POST /api/v1/chat`, envie `{ "pergunta": "Vale a pena ser técnico de enfermagem em Juiz de Fora?" }`.
+   Com a IA local, a resposta leva de 20 a 60 segundos (o Ollama precisa estar aberto).
 
 Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bruto fica em
 `/openapi/v1.json`, e há uma interface alternativa em `/scalar`.
@@ -271,8 +279,8 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **161 testes**, que rodam em ~1 s, sem internet,
-sem banco real e sem IA.
+TDD: o teste é escrito antes do código. São **222 testes**, que rodam em ~1 s, sem internet,
+sem banco real e sem IA real.
 
 | Área | Testes | Como |
 |---|---|---|
@@ -280,35 +288,68 @@ sem banco real e sem IA.
 | DTOs | 12 | Validação das requisições (`DataAnnotations`) |
 | Integrations | 34 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`) e cache |
 | Data | 12 | Busca por nome com EF Core InMemory |
-| Services | 39 | Calculadora, avaliador e casos de uso com fontes falsas (NSubstitute) |
-| Api | 18 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP e JSON |
+| Services | 45 | Calculadora, avaliador e casos de uso com fontes falsas (NSubstitute) |
+| Agent | 52 | Cliente do Ollama com resposta real salva, extrator, validador de números e o fluxo do agente com IA falsa (inclusive os erros reais da IA viraram casos de teste) |
+| Api | 21 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON e chat |
 
 ```powershell
 dotnet test
 ```
 
-## Arquitetura-alvo (Fase 2 em diante)
+## Agente de chat (Fase 2)
+
+Fluxo fixo, e não um agente livre: modelos pequenos erram quando decidem sozinhos
+várias etapas. A IA faz só duas coisas (entender e redigir); todo o resto é código testado.
 
 ```mermaid
-flowchart LR
-    U["POST /api/v1/chat"] --> CH["ChatController"]
-    CH --> AG["Agente<br/>fluxo fixo em 2 chamadas"]
-    AG --> LM["IModeloLinguagem"]
-    LM --> OL["OllamaModeloLinguagem<br/>qwen3.5:4b local · dev"]
-    LM --> AN["AnthropicModeloLinguagem<br/>SDK oficial · demo pública"]
-    AG --> SV["Services existentes<br/>BuscaService · AnaliseCarreiraService"]
-    AG --> VL["Validação<br/>números do texto = indicadores"]
+sequenceDiagram
+    autonumber
+    participant U as Usuário
+    participant AG as AgenteChat
+    participant IA as IModeloLinguagem (Ollama)
+    participant R as RepositorioReferencia
+    participant S as AnaliseCarreiraService
+    participant V as ValidadorNumeros
+
+    U->>AG: "Vale a pena ser técnico de enfermagem em Juiz de Fora?"
+    AG->>IA: extrair (prompt extracao.md + esquema JSON)
+    IA-->>AG: {carreira, ["Técnico de enfermagem"], "Juiz de Fora", "MG", null}
+    AG->>AG: completa anos pela pergunta · limpa campos
+    AG->>R: busca cidade e profissão (nome escrito na pergunta tem prioridade)
+    R-->>AG: 3136702 · CBO 3222
+    AG->>S: ObterAsync("3222", município, anos)
+    S-->>AG: veredito + motivos + indicadores
+    AG->>IA: redigir (prompt redacao.md + FATOS)
+    IA-->>AG: texto
+    AG->>V: todo número do texto está nos fatos?
+    alt sim
+        V-->>AG: ok → usa o texto da IA
+    else não, ou IA fora do ar
+        V-->>AG: rejeitado → texto padrão (veredito + motivos)
+    end
+    AG-->>U: resposta + veredito + indicadores + avisos colados pelo código
 ```
 
-- O provedor de IA é escolhido em `Ia:Provedor` no `appsettings`, sem mudar código.
-- A IA usa **exatamente os mesmos services** da API REST: o que é testado nos endpoints
-  é o que o chat responde.
+- **Saídas sem IA:** fora do tema, sem cidade, sem profissão, cidade ambígua ou não
+  encontrada e pergunta de negócio são respondidas pelo código, sem a 2ª chamada.
+- **`ChatResponse`** traz o texto e também o que foi entendido (`entendimento`), o
+  veredito estruturado, os indicadores, as fontes e `textoGeradoPorIa`, que indica se o
+  texto veio da IA ou do modelo padrão.
+- **Limite por IP** com o rate limiter nativo do ASP.NET (`Chat:PerguntasPorHora`, padrão 30).
+- **Configuração** na seção `Ia` do `appsettings.json`: modelo, endereço do Ollama,
+  raciocínio desligado, timeout de 180 s e limite de tokens da resposta.
+
+### Próximo passo da arquitetura (Fase 2b em diante)
+
+- `AnthropicModeloLinguagem` (SDK oficial) como segunda implementação de
+  `IModeloLinguagem`, escolhida por `Ia:Provedor`, com registro de uso e teto diário de gasto.
 - Novas fontes (INEP, BrasilAPI, CAGED) entram como novas interfaces em
-  `Integrations/`, com cache pelo mesmo decorator.
+  `Integrations/`, com cache pelo mesmo decorator, e novos avaliadores pela `IAvaliador<T>`.
 
 ## Como rodar
 
-Pré-requisitos: .NET 10 SDK e Docker Desktop.
+Pré-requisitos: .NET 10 SDK, Docker Desktop e, para o chat, o Ollama com o modelo baixado
+(`ollama pull qwen3.5:4b`).
 
 ```powershell
 docker compose up -d
@@ -330,4 +371,5 @@ tabelas e carrega os municípios e as ocupações, o que leva alguns segundos.
 | HTTP resiliente | `Microsoft.Extensions.Http.Resilience` |
 | Documentação da API | OpenAPI nativo do .NET + Swagger UI + Scalar |
 | Testes | xUnit, NSubstitute, `WebApplicationFactory`, EF Core InMemory |
-| IA (Fase 2) | Ollama (`qwen3.5:4b`) local; SDK oficial da Anthropic para a versão pública |
+| IA | Ollama (`qwen3.5:4b`, raciocínio desligado) com saída estruturada em JSON; SDK oficial da Anthropic na Fase 2b |
+| Proteção de uso | Rate limiter nativo do ASP.NET Core |

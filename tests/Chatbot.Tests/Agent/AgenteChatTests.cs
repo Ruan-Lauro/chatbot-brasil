@@ -1,0 +1,338 @@
+using Chatbot.Api.Agent;
+using Chatbot.Api.Data;
+using Chatbot.Api.DTOs.Requests;
+using Chatbot.Api.DTOs.Responses;
+using Chatbot.Api.Models;
+using Chatbot.Api.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+
+namespace Chatbot.Tests.Agent;
+
+public class AgenteChatTests
+{
+    private static readonly Municipio JuizDeFora = new("3136702", "Juiz de Fora", "MG");
+    private static readonly Ocupacao Enfermagem = new("3222", "Técnicos e auxiliares de enfermagem");
+
+    private readonly IModeloLinguagem _modelo = Substitute.For<IModeloLinguagem>();
+    private readonly IRepositorioReferencia _repositorio = Substitute.For<IRepositorioReferencia>();
+    private readonly IAnaliseCarreiraService _analise = Substitute.For<IAnaliseCarreiraService>();
+
+    private const string TextoBom =
+        "Sim, vale a pena. O emprego cresce 4,9% ao ano em Juiz de Fora e o salário de R$ 3.448,52 fica 12,6% acima da média.";
+
+    public AgenteChatTests()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Juiz de Fora","uf":"MG","anos":null}""");
+        IaRedige(TextoBom);
+        _repositorio.BuscarMunicipiosAsync("Juiz de Fora", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([JuizDeFora]);
+        _repositorio.BuscarOcupacoesAsync("Técnico de enfermagem", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new OcupacaoEncontrada(Enfermagem, "Técnico de enfermagem")]);
+        _analise.ObterAsync("3222", Arg.Any<EmpregoQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise()));
+    }
+
+    private void IaExtrai(string json) =>
+        _modelo.GerarAsync(Arg.Is<PedidoModelo>(p => p.Esquema.HasValue), Arg.Any<CancellationToken>())
+            .Returns(new RespostaModelo(json, 100, 50, TimeSpan.FromSeconds(1)));
+
+    private void IaRedige(string texto) =>
+        _modelo.GerarAsync(Arg.Is<PedidoModelo>(p => !p.Esquema.HasValue), Arg.Any<CancellationToken>())
+            .Returns(new RespostaModelo(texto, 300, 120, TimeSpan.FromSeconds(1)));
+
+    private static AnaliseCarreiraResponse Analise(bool comDados = true) => new(
+        new OcupacaoDto("3222", Enfermagem.Nome),
+        new MunicipioDto("3136702", "Juiz de Fora", "MG"),
+        comDados,
+        comDados
+            ? new VereditoDto("verde", "Boa aposta", 4, "alta",
+                ["Empregos crescendo 4,9% ao ano em Juiz de Fora (MG) (abaixo do Brasil: 5,3%).",
+                 "Salário 12,6% acima da média da cidade (R$ 3.448,52)."])
+            : null,
+        comDados ? [new IndicadorDto("empregos_formais", "Empregos formais em Juiz de Fora (MG) (2025)", 5958, "vínculos", "ok", null, "RAIS")] : [],
+        [],
+        [new FonteDto("RAIS (Ministério do Trabalho) via DataViva", "2020–2025", DateTimeOffset.UnixEpoch, false)],
+        ["A RAIS conta só empregos formais."],
+        comDados ? null : new SugestaoDto("Sem vínculos formais.", ["Perfil da cidade"], "Como está o emprego de [ocupação] em [cidade]?"));
+
+    private AgenteChat Criar() => new(
+        new ExtratorIntencao(_modelo), new RedatorResposta(_modelo), _repositorio, _analise, NullLogger<AgenteChat>.Instance);
+
+    private async Task<ChatResponse> Perguntar(string pergunta = "Vale a pena ser técnico de enfermagem em Juiz de Fora?")
+    {
+        var resultado = await Criar().ResponderAsync(new ChatRequest { Pergunta = pergunta });
+        Assert.Equal(StatusServico.Ok, resultado.Status);
+        return resultado.Valor!;
+    }
+
+    [Fact]
+    public async Task Fluxo_completo_entende_analisa_e_explica_com_texto_da_IA()
+    {
+        var resposta = await Perguntar();
+
+        Assert.True(resposta.DadosSuficientes);
+        Assert.True(resposta.TextoGeradoPorIa);
+        Assert.Equal(TextoBom, resposta.Resposta);
+        Assert.Equal("verde", resposta.Veredito!.Nivel);
+        Assert.Equal("3222", resposta.Entendimento!.CboFamilia);
+        Assert.Equal("3136702", resposta.Entendimento.CodigoMunicipio);
+        Assert.Equal(5, resposta.Entendimento.Anos);
+        Assert.Contains(resposta.Avisos, a => a.Contains("não é recomendação"));
+        await _analise.Received(1).ObterAsync("3222",
+            Arg.Is<EmpregoQuery>(q => q.Municipio == "3136702" && q.Anos == 5), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task IA_que_inventa_numero_e_substituida_pelo_texto_padrao()
+    {
+        IaRedige("Vale muito a pena: são 9.999 vagas abertas e salário de R$ 7.000.");
+
+        var resposta = await Perguntar();
+
+        Assert.False(resposta.TextoGeradoPorIa);
+        Assert.DoesNotContain("9.999", resposta.Resposta);
+        Assert.Contains("Boa aposta", resposta.Resposta);
+        Assert.Contains("4,9% ao ano", resposta.Resposta);
+    }
+
+    [Fact]
+    public async Task IA_fora_do_ar_na_redacao_ainda_responde_com_texto_padrao()
+    {
+        _modelo.GerarAsync(Arg.Is<PedidoModelo>(p => !p.Esquema.HasValue), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ModeloIndisponivelException("caiu"));
+
+        var resposta = await Perguntar();
+
+        Assert.False(resposta.TextoGeradoPorIa);
+        Assert.NotNull(resposta.Veredito);
+    }
+
+    [Fact]
+    public async Task IA_fora_do_ar_na_extracao_e_indisponivel()
+    {
+        _modelo.GerarAsync(Arg.Is<PedidoModelo>(p => p.Esquema.HasValue), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ModeloIndisponivelException("caiu"));
+
+        var resultado = await Criar().ResponderAsync(new ChatRequest { Pergunta = "Vale a pena ser enfermeiro em Recife?" });
+
+        Assert.Equal(StatusServico.Indisponivel, resultado.Status);
+        Assert.Contains("/analise", resultado.Mensagem);
+    }
+
+    [Fact]
+    public async Task Pergunta_fora_do_assunto_responde_com_sugestao_sem_gastar_outra_chamada_da_IA()
+    {
+        IaExtrai("""{"intencao":"fora_do_escopo","ocupacoes":[],"municipio":null,"uf":null,"anos":null}""");
+
+        var resposta = await Perguntar("Qual a receita de bolo de cenoura?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.NotNull(resposta.Sugestao);
+        await _modelo.Received(1).GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Pergunta_sobre_negocio_avisa_que_chega_em_outra_etapa()
+    {
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"municipio":"Juiz de Fora","uf":"MG","anos":null}""");
+
+        var resposta = await Perguntar("Vale a pena abrir uma padaria em Juiz de Fora?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("negócio", resposta.Resposta, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Sem_cidade_pede_a_cidade()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":null,"uf":null,"anos":null}""");
+
+        var resposta = await Perguntar("Vale a pena ser técnico de enfermagem?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("cidade", resposta.Resposta, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("[cidade]", resposta.Sugestao!.ModeloPergunta);
+    }
+
+    [Fact]
+    public async Task Sem_profissao_pede_a_profissao()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":[],"municipio":"Juiz de Fora","uf":"MG","anos":null}""");
+
+        var resposta = await Perguntar("Vale a pena trabalhar em Juiz de Fora?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("profissão", resposta.Resposta, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Cidade_com_mesmo_nome_em_varios_estados_pede_para_escolher()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Bom Jesus","uf":null,"anos":null}""");
+        _repositorio.BuscarMunicipiosAsync("Bom Jesus", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(
+        [
+            new Municipio("2201903", "Bom Jesus", "PI"),
+            new Municipio("4302402", "Bom Jesus", "RS"),
+            new Municipio("2501906", "Bom Jesus da Lapa", "BA"),
+        ]);
+
+        var resposta = await Perguntar("Vale a pena ser técnico de enfermagem em Bom Jesus?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("Bom Jesus (PI)", resposta.Sugestao!.DadosDisponiveis);
+        Assert.Contains("Bom Jesus (RS)", resposta.Sugestao.DadosDisponiveis);
+        Assert.DoesNotContain("Bom Jesus da Lapa (BA)", resposta.Sugestao.DadosDisponiveis);
+    }
+
+    [Fact]
+    public async Task UF_informada_escolhe_a_cidade_certa()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Bom Jesus","uf":"RS","anos":null}""");
+        _repositorio.BuscarMunicipiosAsync("Bom Jesus", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(
+            [new Municipio("2201903", "Bom Jesus", "PI"), new Municipio("4302402", "Bom Jesus", "RS")]);
+        _analise.ObterAsync("3222", Arg.Any<EmpregoQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise()));
+
+        await Perguntar("Vale a pena ser técnico de enfermagem em Bom Jesus (RS)?");
+
+        await _analise.Received(1).ObterAsync("3222",
+            Arg.Is<EmpregoQuery>(q => q.Municipio == "4302402"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Estado_chutado_pela_IA_que_nao_bate_com_a_cidade_e_ignorado()
+    {
+        // Caso real: "Serra do Salitre" (MG) veio com uf = "DF", que a pessoa não escreveu.
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Serra do Salitre","uf":"DF","anos":null}""");
+        var serra = new Municipio("3166808", "Serra do Salitre", "MG");
+        _repositorio.BuscarMunicipiosAsync("Serra do Salitre", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([serra]);
+        _analise.ObterAsync("3222", Arg.Any<EmpregoQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise()));
+
+        var resposta = await Perguntar("Vale a pena ser técnico de enfermagem em Serra do Salitre?");
+
+        Assert.Equal("3166808", resposta.Entendimento!.CodigoMunicipio);
+    }
+
+    [Fact]
+    public async Task Estado_escrito_pela_pessoa_e_respeitado_mesmo_sem_cidade_nele()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Serra do Salitre","uf":"SP","anos":null}""");
+        _repositorio.BuscarMunicipiosAsync("Serra do Salitre", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new Municipio("3166808", "Serra do Salitre", "MG")]);
+
+        var resposta = await Perguntar("Vale a pena ser técnico de enfermagem em Serra do Salitre SP?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("(SP)", resposta.Resposta);
+    }
+
+    [Fact]
+    public async Task Cidade_nao_encontrada_diz_qual_nome_procurou()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Gotham","uf":null,"anos":null}""");
+
+        var resposta = await Perguntar("Vale a pena ser técnico de enfermagem em Gotham?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("Gotham", resposta.Resposta);
+    }
+
+    [Fact]
+    public async Task Tenta_os_nomes_alternativos_da_profissao_ate_achar()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Caixeiro","Operador de caixa"],"municipio":"Juiz de Fora","uf":"MG","anos":null}""");
+        var caixa = new Ocupacao("4211", "Caixas e bilheteiros (exceto caixa de banco)");
+        _repositorio.BuscarOcupacoesAsync("Operador de caixa", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new OcupacaoEncontrada(caixa, "Operador de caixa")]);
+        _analise.ObterAsync("4211", Arg.Any<EmpregoQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise()));
+
+        var resposta = await Perguntar("vale a pena ser caixeiro em JF?");
+
+        Assert.Equal("4211", resposta.Entendimento!.CboFamilia);
+    }
+
+    [Fact]
+    public async Task Profissao_escrita_na_pergunta_tem_prioridade_sobre_a_ordem_da_IA()
+    {
+        // Caso real: a IA devolveu ["Enfermeiro", "Técnico de Enfermagem"] e a análise saiu para enfermeiros.
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Enfermeiro","Técnico de Enfermagem"],"municipio":"Juiz de Fora","uf":"MG","anos":null}""");
+        _repositorio.BuscarOcupacoesAsync("Enfermeiro", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new OcupacaoEncontrada(new Ocupacao("2235", "Enfermeiros e afins"), "Enfermeiro")]);
+        _repositorio.BuscarOcupacoesAsync("Técnico de Enfermagem", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new OcupacaoEncontrada(Enfermagem, "Técnico de enfermagem")]);
+
+        var resposta = await Perguntar("Vale a pena ser técnico de enfermagem em Juiz de Fora?");
+
+        Assert.Equal("3222", resposta.Entendimento!.CboFamilia);
+    }
+
+    [Fact]
+    public async Task Se_os_nomes_da_IA_nao_existem_procura_as_palavras_da_pergunta()
+    {
+        // Caso real: para "telemarketing" a IA devolveu um nome que não existe na CBO.
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Vendedor(a) de serviços telefônicos"],"municipio":"Juiz de Fora","uf":"MG","anos":null}""");
+        var telemarketing = new Ocupacao("4223", "Operadores de telemarketing e afins");
+        _repositorio.BuscarOcupacoesAsync("telemarketing", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new OcupacaoEncontrada(telemarketing, "Operador de telemarketing ativo")]);
+        _analise.ObterAsync("4223", Arg.Any<EmpregoQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise()));
+
+        var resposta = await Perguntar("Compensa trabalhar com telemarketing em Juiz de Fora?");
+
+        Assert.Equal("4223", resposta.Entendimento!.CboFamilia);
+        // palavras comuns e o nome da cidade não viram busca de profissão
+        await _repositorio.DidNotReceive().BuscarOcupacoesAsync("trabalhar", Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await _repositorio.DidNotReceive().BuscarOcupacoesAsync("juiz", Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Confianca_baixa_ganha_aviso_colado_pelo_codigo()
+    {
+        var baixa = Analise() with { Veredito = Analise().Veredito! with { Confianca = "baixa" } };
+        _analise.ObterAsync("3222", Arg.Any<EmpregoQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(baixa));
+
+        var resposta = await Perguntar();
+
+        Assert.StartsWith(TextoBom, resposta.Resposta);
+        Assert.Contains("confiança desta análise é baixa", resposta.Resposta);
+    }
+
+    [Fact]
+    public async Task Profissao_nao_encontrada_mostra_os_nomes_tentados()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Influenciador digital"],"municipio":"Juiz de Fora","uf":"MG","anos":null}""");
+
+        var resposta = await Perguntar("Vale a pena ser influencer em JF?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("Influenciador digital", resposta.Resposta);
+    }
+
+    [Fact]
+    public async Task Analise_sem_dados_repassa_a_sugestao_sem_chamar_a_IA_de_novo()
+    {
+        _analise.ObterAsync("3222", Arg.Any<EmpregoQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise(comDados: false)));
+
+        var resposta = await Perguntar();
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("Sem vínculos formais.", resposta.Resposta);
+        await _modelo.Received(1).GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Fonte_de_dados_fora_do_ar_vira_indisponivel()
+    {
+        _analise.ObterAsync("3222", Arg.Any<EmpregoQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Indisponivel("DataViva fora do ar"));
+
+        var resultado = await Criar().ResponderAsync(new ChatRequest { Pergunta = "Vale a pena ser técnico de enfermagem em JF?" });
+
+        Assert.Equal(StatusServico.Indisponivel, resultado.Status);
+    }
+}

@@ -30,6 +30,27 @@ public sealed record VereditoDto(
     string Confianca,                   // "alta" | "media" | "baixa"
     IReadOnlyList<string> Motivos);
 
+/// <summary>O que o agente entendeu da pergunta (para o usuário conferir).</summary>
+public sealed record EntendimentoDto(
+    string Intencao,                    // "carreira" | "negocio" | "fora_do_escopo"
+    string? Ocupacao,
+    string? CboFamilia,
+    string? Municipio,
+    string? CodigoMunicipio,
+    int Anos);
+
+public sealed record ChatResponse(
+    string Resposta,                    // texto em linguagem simples
+    bool DadosSuficientes,
+    EntendimentoDto? Entendimento,
+    VereditoDto? Veredito,
+    IReadOnlyList<IndicadorDto> Indicadores,
+    IReadOnlyList<FonteDto> Fontes,
+    IReadOnlyList<string> Avisos,
+    SugestaoDto? Sugestao,              // preenchido quando DadosSuficientes = false
+    bool TextoGeradoPorIa,              // false = texto padrão montado pelo código
+    string? Modelo);
+
 public sealed record AnaliseCarreiraResponse(
     OcupacaoDto Ocupacao,
     MunicipioDto Municipio,

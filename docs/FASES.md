@@ -18,7 +18,8 @@ números e admitindo quando não há dados suficientes.
 |---|---|---|---|
 | 0 | Base | Dados públicos chegando, com cache e busca por nome | ✅ Concluída |
 | 1 | Cérebro | Veredito calculado por regras, sem IA | ✅ Concluída |
-| 2 | Agente | Chat: a IA entende a pergunta e explica o veredito | ⏳ Próxima |
+| 2 | Agente | Chat: a IA entende a pergunta e explica o veredito | ✅ Concluída (IA local) |
+| 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | ⏳ Próxima |
 | 3 | Educação | Quantas pessoas se formam na área (concorrência) | ⏳ |
 | 4 | Negócio | Análise de setor e de CNPJ ("vale a pena abrir aqui?") | ⏳ |
 | 5 | Agora | Contratações e demissões dos últimos 12 meses | ⏳ |
@@ -35,7 +36,7 @@ flowchart LR
     F4 --> F6
     F5 --> F6
     classDef pronta fill:#d4edda,stroke:#2e7d32,color:#1b3a1e
-    class F0,F1 pronta
+    class F0,F1,F2 pronta
 ```
 
 As fases 3, 4 e 5 não dependem umas das outras: cada uma só adiciona uma fonte e um
@@ -152,7 +153,7 @@ regra também usa 3,0, e o texto nunca contradiz a pontuação. Os limites ficam
 
 ---
 
-## Fase 2 — Agente (chat com IA) ⏳ próxima
+## Fase 2 — Agente (chat com IA) ✅
 
 **Objetivo:** a pessoa escreve a pergunta como quiser e recebe a análise explicada em
 linguagem simples.
@@ -175,16 +176,55 @@ flowchart LR
     R -. "não achou / fora do escopo" .-> SD["Resposta 'sem dados'<br/>+ modelo de pergunta"]
 ```
 
-- **Chamada 1, extrair:** a IA devolve um JSON com formato obrigatório. No teste, o
-  `qwen3.5:4b` entendeu "moço do caixa em BH, últimos 10 anos" como Belo Horizonte, 10
-  anos, em ~10 s.
-- **Conferência:** todo número no texto da IA precisa existir nos indicadores. Se não
-  existir, a resposta usa um texto padrão montado por template.
-- **Avisos obrigatórios** (só emprego formal, fonte, "não é recomendação de
-  investimento") são colados pelo código, sem depender da IA lembrar.
+**O que a IA faz e o que o código confere:**
 
-**Pronto quando:** `POST /api/v1/chat` responde perguntas livres, inclusive com a
-resposta "sem dados" quando cabe.
+| Etapa | Quem faz | Proteção no código |
+|---|---|---|
+| Entender a pergunta | IA (chamada 1), com JSON de formato obrigatório | Limpa os campos; se a IA esquecer o período ("últimos 10 anos"), o código lê da própria pergunta; limita a 2–15 anos |
+| Achar a profissão | Código, no catálogo CBO | Nome escrito na pergunta tem prioridade sobre o palpite da IA; se nenhum nome da IA existir, procura as palavras da pergunta ("telemarketing") |
+| Achar a cidade | Código, na lista do IBGE | A UF só é obrigatória se a pessoa a escreveu; cidade com o mesmo nome em vários estados → pergunta qual |
+| Calcular o veredito | Código (Fase 1) | Mesma lógica do `GET /analise` |
+| Explicar | IA (chamada 2) | Todo número do texto tem que existir nos fatos; senão, entra o texto padrão (veredito + motivos) |
+| Avisos | Código | "Só emprego formal", "não é recomendação" e "confiança baixa" são colados pelo código |
+
+Respostas de "não sei" (fora do tema, sem cidade, sem profissão, cidade não encontrada,
+pergunta sobre negócio) são montadas pelo código, **sem gastar a segunda chamada da IA**.
+Se a IA cair na redação, a resposta sai com o texto padrão; se cair na extração, o
+chat responde 503 e sugere o `GET /analise`.
+
+**Proteções de uso:** limite de 30 perguntas por hora por IP (`Chat:PerguntasPorHora`) e
+prompts versionados em `Agent/Prompts/*.md`.
+
+### Resultados reais (IA local, notebook sem GPU)
+
+| Pergunta | Entendeu | Resposta | Tempo |
+|---|---|---|---|
+| "Vale a pena ser técnico de enfermagem em Juiz de Fora?" | 3222 · Juiz de Fora · 5 anos | 🟢 Texto da IA com 1,6×, 12,6%, 2,0% e 4,9% vs. 5,3% (todos conferidos) | ~50 s |
+| "moço do caixa … em BH … últimos 10 anos" | 4211 · Belo Horizonte · **10 anos** | 🔴 "diminuindo 0,8% ao ano, enquanto no Brasil crescem 1,5%" | ~45 s |
+| "Compensa trabalhar com telemarketing em São Paulo?" | 4223 (pelas palavras da pergunta) | 🔴 "caindo 10,9% ao ano", salário 62,9% abaixo da média | ~43 s |
+| "Vale a pena ser analista de TI em Serra do Salitre?" | 2124 · Serra do Salitre (MG) | 🟡 confiança baixa + aviso colado pelo código | ~45 s |
+| "Qual a melhor receita de bolo de cenoura?" | fora do tema | Explica o que o chat sabe fazer | ~14 s |
+| "Vale a pena ser pedreiro?" | sem cidade | Pergunta a cidade | ~16 s |
+
+### O que os testes com a IA real ensinaram
+
+- **O exemplo do prompt induz a IA.** "enfermeira → Enfermeiro" no prompt fez a IA trocar
+  "técnico de enfermagem" por "enfermeiro". O prompt agora manda manter a profissão como
+  a pessoa escreveu, e o código dá prioridade ao nome que aparece na pergunta.
+- **Comparação curta é lida ao contrário.** "(abaixo do Brasil: 7,7%)" virou "cresce mais
+  rápido que o Brasil" no texto. Os motivos passaram a ser escritos por extenso ("menos
+  que a média do Brasil (7,7% ao ano)").
+- **Sem números, o validador não tem o que conferir.** O prompt passou a exigir que a IA
+  cite números dos motivos; com isso, os textos ficaram mais exatos.
+- **A IA chuta a UF.** "Serra do Salitre" veio como DF. O palpite só vale se a pessoa
+  escreveu a sigla.
+
+**Limite conhecido:** afirmações sem número (ex.: "o mercado é estável") não são
+verificáveis automaticamente. Por isso a resposta da API sempre traz também o veredito e
+os motivos estruturados, gerados pelo código.
+
+**Ainda falta (Fase 2b):** `AnthropicModeloLinguagem` para a versão pública (mais
+rápida e precisa), com teto diário de gasto registrado no banco.
 
 ---
 

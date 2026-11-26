@@ -9,6 +9,12 @@ using static Chatbot.Api.Services.Mapeamento;
 
 namespace Chatbot.Api.Services;
 
+/// <summary>Caso de uso da análise de carreira (usado pelo controller e pelo agente de chat).</summary>
+public interface IAnaliseCarreiraService
+{
+    Task<ResultadoServico<AnaliseCarreiraResponse>> ObterAsync(string cboFamilia, EmpregoQuery query, CancellationToken ct = default);
+}
+
 /// <summary>
 /// "Vale a pena trabalhar com [ocupação] em [cidade]?": busca os dados nas fontes,
 /// entrega ao <see cref="AvaliadorCarreira"/> e monta a resposta da API.
@@ -17,7 +23,7 @@ public sealed class AnaliseCarreiraService(
     IRepositorioReferencia repositorio,
     IFonteEmprego fonteEmprego,
     IFonteInflacao fonteInflacao,
-    IAvaliador<DadosCarreira> avaliador)
+    IAvaliador<DadosCarreira> avaliador) : IAnaliseCarreiraService
 {
     public async Task<ResultadoServico<AnaliseCarreiraResponse>> ObterAsync(
         string cboFamilia, EmpregoQuery query, CancellationToken ct = default)

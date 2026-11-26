@@ -8,7 +8,7 @@ namespace Chatbot.Api.Controllers;
 
 [Route("api/v1/ocupacoes")]
 public sealed class OcupacoesController(
-    BuscaService busca, EmpregoOcupacaoService emprego, AnaliseCarreiraService analise) : ApiControllerBase
+    BuscaService busca, EmpregoOcupacaoService emprego, IAnaliseCarreiraService analise) : ApiControllerBase
 {
     /// <summary>
     /// "Vale a pena?": veredito (verde/amarelo/vermelho), confiança, motivos e indicadores

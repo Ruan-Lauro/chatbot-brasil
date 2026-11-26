@@ -24,6 +24,28 @@ public sealed class FontesOptions
     public FonteOptions Ibge { get; init; } = new() { UrlBase = "https://servicodados.ibge.gov.br/" };
 }
 
+/// <summary>Seção "Ia" do appsettings: qual modelo de linguagem usar e como.</summary>
+public sealed class IaOptions
+{
+    public const string Secao = "Ia";
+
+    /// <summary>"Ollama" (local) por enquanto; "Anthropic" entra na Fase 2b.</summary>
+    public string Provedor { get; init; } = "Ollama";
+
+    public string Modelo { get; init; } = "qwen3.5:4b";
+
+    public string UrlOllama { get; init; } = "http://localhost:11434/";
+
+    /// <summary>Modo de raciocínio (thinking). Desligado: o qwen3.5:4b fica bem mais rápido.</summary>
+    public bool Raciocinio { get; init; }
+
+    /// <summary>IA local em CPU leva ~10–30 s por chamada.</summary>
+    public int TimeoutSegundos { get; init; } = 180;
+
+    /// <summary>Limite de tokens do texto final (controla tamanho e custo).</summary>
+    public int MaxTokensResposta { get; init; } = 450;
+}
+
 public sealed class FonteOptions
 {
     public string UrlBase { get; init; } = "";

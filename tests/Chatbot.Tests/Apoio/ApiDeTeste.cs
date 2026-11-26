@@ -1,3 +1,4 @@
+using Chatbot.Api.Agent;
 using Chatbot.Api.Data;
 using Chatbot.Api.Integrations.DataViva;
 using Chatbot.Api.Integrations.Ibge;
@@ -23,6 +24,9 @@ public sealed class ApiDeTeste : WebApplicationFactory<Program>
 {
     private readonly string _nomeBanco = Guid.NewGuid().ToString();
 
+    /// <summary>IA falsa usada pelo POST /chat nos testes.</summary>
+    public ModeloFalso Modelo { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -33,6 +37,9 @@ public sealed class ApiDeTeste : WebApplicationFactory<Program>
             services.AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase(_nomeBanco));
 
             services.RemoveAll<IHostedService>();
+
+            services.RemoveAll<IModeloLinguagem>();
+            services.AddSingleton<IModeloLinguagem>(Modelo);
 
             services.AddHttpClient<DataVivaClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
                 ("nivel=estado&loc=31&cbo=3222", "dataviva_rais_evolucao_mg_3222.txt"),

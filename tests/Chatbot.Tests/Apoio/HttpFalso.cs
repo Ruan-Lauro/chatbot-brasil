@@ -11,6 +11,7 @@ public sealed class HttpFalso : HttpMessageHandler
 {
     private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
     public List<string> UrlsChamadas { get; } = [];
+    public List<string> CorposEnviados { get; } = [];
 
     private HttpFalso(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
 
@@ -40,6 +41,8 @@ public sealed class HttpFalso : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         UrlsChamadas.Add(Uri.UnescapeDataString(request.RequestUri!.ToString()));
+        if (request.Content is not null)
+            CorposEnviados.Add(request.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult());
         return Task.FromResult(_responder(request));
     }
 

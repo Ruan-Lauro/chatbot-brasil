@@ -78,6 +78,30 @@ public class EndpointsTests : IClassFixture<ApiDeTeste>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Chat_responde_pergunta_livre_com_veredito()
+    {
+        var resposta = await _http.PostAsJsonAsync("/api/v1/chat",
+            new { pergunta = "Vale a pena ser técnico de enfermagem em Juiz de Fora?" });
+
+        Assert.Equal(HttpStatusCode.OK, resposta.StatusCode);
+        var corpo = await resposta.Content.ReadFromJsonAsync<ChatResponse>();
+        Assert.True(corpo!.DadosSuficientes);
+        Assert.NotNull(corpo.Veredito);
+        Assert.Equal("3136702", corpo.Entendimento!.CodigoMunicipio);
+        Assert.False(string.IsNullOrWhiteSpace(corpo.Resposta));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("oi")]
+    public async Task Chat_com_pergunta_vazia_ou_curta_devolve_400(string pergunta)
+    {
+        var resposta = await _http.PostAsJsonAsync("/api/v1/chat", new { pergunta });
+
+        Assert.Equal(HttpStatusCode.BadRequest, resposta.StatusCode);
+    }
+
+    [Fact]
     public async Task Analise_sem_dados_e_200_sem_veredito()
     {
         var resposta = await _http.GetFromJsonAsync<AnaliseCarreiraResponse>("/api/v1/ocupacoes/2124/analise?municipio=3136702");

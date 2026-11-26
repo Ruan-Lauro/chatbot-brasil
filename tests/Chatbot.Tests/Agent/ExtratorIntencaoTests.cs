@@ -1,0 +1,116 @@
+using Chatbot.Api.Agent;
+using NSubstitute;
+
+namespace Chatbot.Tests.Agent;
+
+public class ExtratorIntencaoTests
+{
+    private readonly IModeloLinguagem _modelo = Substitute.For<IModeloLinguagem>();
+
+    private void ModeloResponde(string texto) =>
+        _modelo.GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>())
+            .Returns(new RespostaModelo(texto, 100, 50, TimeSpan.FromSeconds(1)));
+
+    private Task<IntencaoExtraida?> Extrair(string pergunta) => new ExtratorIntencao(_modelo).ExtrairAsync(pergunta);
+
+    [Fact]
+    public async Task Le_o_JSON_devolvido_pela_IA()
+    {
+        ModeloResponde("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Juiz de Fora","uf":"mg","anos":8}""");
+
+        var intencao = await Extrair("Vale a pena ser técnico de enfermagem em Juiz de Fora?");
+
+        Assert.NotNull(intencao);
+        Assert.Equal(TipoIntencao.Carreira, intencao.Tipo);
+        Assert.Equal(["Técnico de enfermagem"], intencao.Ocupacoes);
+        Assert.Equal("Juiz de Fora", intencao.Municipio);
+        Assert.Equal("MG", intencao.Uf);
+        Assert.Equal(8, intencao.Anos);
+    }
+
+    [Fact]
+    public async Task Envia_um_esquema_JSON_para_a_IA_responder_no_formato_certo()
+    {
+        ModeloResponde("""{"intencao":"carreira","ocupacoes":[],"municipio":null,"uf":null,"anos":null}""");
+
+        await Extrair("qualquer");
+
+        await _modelo.Received(1).GerarAsync(
+            Arg.Is<PedidoModelo>(p => p.Esquema.HasValue && p.Mensagens.Single().Texto == "qualquer"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Quando_a_IA_esquece_o_periodo_o_codigo_le_da_pergunta()
+    {
+        // Caso real: o qwen3.5:4b devolveu anos = null para "últimos 10 anos".
+        ModeloResponde(Fixtures_ExtracaoReal());
+
+        var intencao = await Extrair("to pensando em trabalhar de moço do caixa no mercado la em BH, compensa? olha os ultimos 10 anos");
+
+        Assert.Equal(10, intencao!.Anos);
+        Assert.Equal("Belo Horizonte", intencao.Municipio);
+    }
+
+    [Fact]
+    public async Task Sem_periodo_em_lugar_nenhum_usa_5_anos()
+    {
+        ModeloResponde("""{"intencao":"carreira","ocupacoes":["Enfermeiro"],"municipio":"Recife","uf":"PE","anos":null}""");
+
+        Assert.Equal(5, (await Extrair("Vale a pena ser enfermeiro em Recife?"))!.Anos);
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(40, 15)]
+    public async Task Periodo_fora_do_limite_e_ajustado(int anosDaIa, int esperado)
+    {
+        ModeloResponde($$"""{"intencao":"carreira","ocupacoes":["Enfermeiro"],"municipio":"Recife","uf":"PE","anos":{{anosDaIa}}}""");
+
+        Assert.Equal(esperado, (await Extrair("x"))!.Anos);
+    }
+
+    [Fact]
+    public async Task Aceita_JSON_dentro_de_bloco_de_codigo_e_limpa_as_ocupacoes()
+    {
+        ModeloResponde("""
+            Claro! ```json
+            {"intencao":"carreira","ocupacoes":[" Operador de caixa ","","operador de caixa","Caixa","Repositor"],"municipio":"","uf":"Minas","anos":5}
+            ```
+            """);
+
+        var intencao = await Extrair("x");
+
+        Assert.Equal(["Operador de caixa", "Caixa", "Repositor"], intencao!.Ocupacoes);
+        Assert.Null(intencao.Municipio);
+        Assert.Null(intencao.Uf); // só sigla de 2 letras é aceita
+    }
+
+    [Theory]
+    [InlineData("negocio", TipoIntencao.Negocio)]
+    [InlineData("fora_do_escopo", TipoIntencao.ForaDoEscopo)]
+    [InlineData("outra coisa", TipoIntencao.ForaDoEscopo)]
+    public async Task Reconhece_o_tipo_de_pergunta(string valor, TipoIntencao esperado)
+    {
+        ModeloResponde($$"""{"intencao":"{{valor}}","ocupacoes":[],"municipio":null,"uf":null,"anos":null}""");
+
+        Assert.Equal(esperado, (await Extrair("x"))!.Tipo);
+    }
+
+    [Theory]
+    [InlineData("não sei responder")]
+    [InlineData("{ quebrado")]
+    [InlineData("")]
+    public async Task Resposta_que_nao_e_JSON_devolve_null(string texto)
+    {
+        ModeloResponde(texto);
+
+        Assert.Null(await Extrair("x"));
+    }
+
+    private static string Fixtures_ExtracaoReal()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(Apoio.Fixtures.Ler("ollama_extracao.json"));
+        return doc.RootElement.GetProperty("message").GetProperty("content").GetString()!;
+    }
+}

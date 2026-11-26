@@ -101,6 +101,23 @@ public class AvaliadorCarreiraTests
         Assert.Contains(motivos, m => m.Contains("inflação"));
     }
 
+    [Theory]
+    // cidade,   Brasil,  frase esperada
+    [InlineData(0.05, 0.02, "Empregos crescendo 5,0% ao ano em Juiz de Fora (MG), mais que a média do Brasil (2,0% ao ano).")]
+    [InlineData(0.01, 0.02, "Empregos crescendo 1,0% ao ano em Juiz de Fora (MG), menos que a média do Brasil (2,0% ao ano).")]
+    [InlineData(0.02, -0.03, "Empregos crescendo 2,0% ao ano em Juiz de Fora (MG), enquanto no Brasil diminuem 3,0% ao ano.")]
+    [InlineData(-0.01, 0.02, "Empregos diminuindo 1,0% ao ano em Juiz de Fora (MG), enquanto no Brasil crescem 2,0% ao ano.")]
+    [InlineData(-0.05, -0.02, "Empregos diminuindo 5,0% ao ano em Juiz de Fora (MG), mais rápido que no Brasil (2,0% ao ano).")]
+    [InlineData(-0.01, -0.02, "Empregos diminuindo 1,0% ao ano em Juiz de Fora (MG), mais devagar que no Brasil (2,0% ao ano).")]
+    public void Comparacao_com_o_Brasil_e_escrita_sem_ambiguidade(double cidade, double brasil, string esperado)
+    {
+        var dados = Cenario(local: Emprego(5000, cidade, 2700, 0.045)) with { Brasil = Emprego(1000000, brasil, 3100, 0.05) };
+
+        var avaliacao = _avaliador.Avaliar(dados);
+
+        Assert.Contains(esperado, avaliacao.Veredito!.Motivos);
+    }
+
     [Fact]
     public void Ser_polo_de_uma_profissao_que_esta_encolhendo_nao_conta_como_vantagem()
     {

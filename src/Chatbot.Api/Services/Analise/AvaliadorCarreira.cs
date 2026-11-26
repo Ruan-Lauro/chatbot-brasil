@@ -131,10 +131,9 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         var valor = Percentual(cagr)!.Value;
         var pontos = valor > regras.CrescimentoForte ? 2 : valor >= 0 ? 1 : -2;
-        var comparacao = brasil is null ? "" : $" ({(cagr > brasil ? "acima" : "abaixo")} do Brasil: {Formatar.Percentual(brasil.Value)})";
-        var frase = valor >= 0
-            ? $"Empregos crescendo {Formatar.Percentual(cagr.Value)} ao ano em {nomeBase}{comparacao}."
-            : $"Empregos diminuindo {Formatar.Percentual(-cagr.Value)} ao ano em {nomeBase}{comparacao}.";
+        var frase = (valor >= 0
+            ? $"Empregos crescendo {Formatar.Percentual(cagr.Value)} ao ano em {nomeBase}"
+            : $"Empregos diminuindo {Formatar.Percentual(-cagr.Value)} ao ano em {nomeBase}") + CompararComBrasil(cagr.Value, brasil) + ".";
 
         motivos.Add(frase);
         indicadores.Add(new Indicador(codigo, nome, valor, "%", StatusDado.Ok, frase, d.FonteRais, pontos));
@@ -241,4 +240,23 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
     }
 
     private static decimal? Percentual(decimal? taxa) => Mapeamento.Percentual(taxa);
+
+    /// <summary>
+    /// Comparação escrita por extenso ("mais que", "enquanto no Brasil diminuem"…).
+    /// Versões curtas como "(abaixo do Brasil: 7,7%)" foram lidas ao contrário pela IA local.
+    /// </summary>
+    private static string CompararComBrasil(decimal local, decimal? brasil)
+    {
+        if (brasil is null) return "";
+        var b = brasil.Value;
+        var taxaBrasil = Formatar.Percentual(Math.Abs(b));
+
+        return (local >= 0, b >= 0) switch
+        {
+            (true, true) => $", {(local >= b ? "mais" : "menos")} que a média do Brasil ({taxaBrasil} ao ano)",
+            (true, false) => $", enquanto no Brasil diminuem {taxaBrasil} ao ano",
+            (false, true) => $", enquanto no Brasil crescem {taxaBrasil} ao ano",
+            (false, false) => $", {(local <= b ? "mais rápido" : "mais devagar")} que no Brasil ({taxaBrasil} ao ano)",
+        };
+    }
 }

@@ -10,7 +10,7 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - Banco: `docker compose up -d` (PostgreSQL na porta **5433**; a 5432 é do Postgres instalado no Windows)
 - API: `dotnet run --project src/Chatbot.Api --launch-profile http` → http://localhost:5029
   (Swagger para testar em `/swagger`, alternativa em `/scalar`; na 1ª execução aplica migrations e carrega municípios/ocupações)
-- Testes: `dotnet test`
+- Testes: `dotnet test` (pare a API antes: o executável em uso trava o build)
 - Nova migration: `dotnet ef migrations add <Nome> --project src/Chatbot.Api --output-dir Data/Migrations`
 
 ## Particularidades das fontes
@@ -43,6 +43,11 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
   ou `Anthropic` (SDK oficial, demo pública). O modelo vem de `Ia:Modelo`.
 - Fluxo fixo em 2 chamadas: extrair JSON validado por esquema → C# calcula → IA redige.
   Avisos obrigatórios são colados pelo código; números do texto da IA são conferidos.
+- Agente em `Agent/`: `AgenteChat` orquestra; prompts em `Agent/Prompts/*.md` (recurso embutido).
+  Erros reais da IA viram casos de teste em `tests/Chatbot.Tests/Agent/AgenteChatTests.cs`.
+- Para testar o chat de verdade o Ollama precisa estar aberto com `qwen3.5:4b`; leva ~45 s por pergunta.
+- Exemplos dentro dos prompts induzem a IA (ex.: "enfermeira → Enfermeiro" fez trocar a profissão):
+  evitar exemplos que se pareçam com perguntas reais.
 - Chaves de API ficam em `user-secrets`, nunca no Git.
 
 ## Como trabalhar
