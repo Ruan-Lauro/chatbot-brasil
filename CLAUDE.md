@@ -20,7 +20,10 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - `raisEvolucao` responde em Server-Sent Events (`data: {...}` por ano); `remun / vinc` = salário médio mensal.
 - População do SIDRA (tabela 6579) não tem 2022–2023 (ano do Censo); o CAGR usa a distância real em anos.
 - RAIS por família CBO (4 dígitos), não por ocupação (6 dígitos).
-- Estado no DataViva: `nivel=estado&loc=31` (código IBGE da UF). Brasil: `nivel=regiao` sem `loc` (soma das 5 regiões).
+- Estado no DataViva: `nivel=estado&loc=31` (código IBGE da UF). Região: `nivel=regiao&loc=2` (1 Norte … 5 Centro-Oeste).
+  Brasil: `nivel=regiao` sem `loc` (soma das 5 regiões).
+- A análise vale para cidade, estado, região ou Brasil (`Localidade` + `Geografia`). Pergunta sem lugar → Brasil
+  inteiro, com aviso; nunca exigir cidade. O lugar é decidido pelo código no `AgenteChat`, não pela IA.
 - IPCA: SIDRA tabela 1737, variável 2266, mensal; usamos a média anual só de anos com 12 meses.
 - INEP: CSV em Latin-1 com ";" e campos entre aspas; código do curso é CINE (`0913E01` = Enfermagem).
   De-para curso → família CBO em `CursosDaOcupacao` (um curso por família; 4 dígitos = prefixo).

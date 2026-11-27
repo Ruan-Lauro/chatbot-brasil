@@ -62,4 +62,35 @@ public class ValidacaoRequestsTests
     {
         Assert.Equal(5, new EmpregoQuery().Anos);
     }
+
+    // ---- Análise: cidade, estado, região ou Brasil ----
+
+    [Fact]
+    public void Analise_sem_local_e_valida_e_vale_para_o_Brasil()
+    {
+        Assert.Empty(Validar(new AnaliseQuery()));
+    }
+
+    [Theory]
+    [InlineData("3136702", null, null)]
+    [InlineData(null, "PI", null)]
+    [InlineData(null, null, "nordeste")]
+    public void Analise_aceita_um_local(string? municipio, string? uf, string? regiao)
+    {
+        Assert.Empty(Validar(new AnaliseQuery { Municipio = municipio, Uf = uf, Regiao = regiao }));
+    }
+
+    [Fact]
+    public void Analise_nao_aceita_dois_locais_ao_mesmo_tempo()
+    {
+        Assert.NotEmpty(Validar(new AnaliseQuery { Municipio = "3136702", Uf = "MG" }));
+    }
+
+    [Theory]
+    [InlineData("31")]
+    [InlineData("juiz de fora")]
+    public void Analise_exige_codigo_IBGE_de_7_digitos_no_municipio(string municipio)
+    {
+        Assert.NotEmpty(Validar(new AnaliseQuery { Municipio = municipio }));
+    }
 }

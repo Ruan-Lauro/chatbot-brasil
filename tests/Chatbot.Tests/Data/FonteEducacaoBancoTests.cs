@@ -13,8 +13,10 @@ public class FonteEducacaoBancoTests
     private static FormadosCursoUf Formados(string uf, string cine, int concluintes, int ano = 2024, string nome = "Enfermagem") =>
         new() { Ano = ano, Uf = uf, Cine = cine, NomeCurso = nome, Concluintes = concluintes };
 
-    private static CursoPublicoRef Publico(string municipio, string cine, string instituicao, bool presencial = true, string uf = "PI") =>
-        new() { Ano = 2024, CodigoMunicipio = municipio, Uf = uf, Cine = cine, Instituicao = instituicao, NomeCurso = "Enfermagem", Presencial = presencial };
+    private static CursoPublicoRef Publico(
+        string municipio, string cine, string instituicao, bool presencial = true, string uf = "PI", int concluintes = 0) =>
+        new() { Ano = 2024, CodigoMunicipio = municipio, Uf = uf, Cine = cine, Instituicao = instituicao, NomeCurso = "Enfermagem",
+                Presencial = presencial, Concluintes = concluintes };
 
     private static async Task<FonteEducacaoBanco> Criar(params object[] linhas)
     {
@@ -57,7 +59,7 @@ public class FonteEducacaoBancoTests
 
         var dados = resultado!.Dados!;
         Assert.Equal(2024, dados.Ano);
-        Assert.Equal(1200, dados.ConcluintesEstado);
+        Assert.Equal(1200, dados.ConcluintesArea);
         Assert.Equal(5210, dados.ConcluintesBrasil);
         Assert.Equal(["Enfermagem"], dados.Cursos);
         Assert.Contains("INEP", resultado.Fonte);
@@ -73,7 +75,7 @@ public class FonteEducacaoBancoTests
 
         var dados = (await fonte.ObterFormacaoAsync("2321", Picos))!.Dados!;
 
-        Assert.Equal(500, dados.ConcluintesEstado);
+        Assert.Equal(500, dados.ConcluintesArea);
         Assert.Equal(2, dados.Cursos.Count);
     }
 
@@ -93,7 +95,7 @@ public class FonteEducacaoBancoTests
 
         Assert.Equal(2, dados.PublicasNaCidade.Count);
         Assert.All(dados.PublicasNaCidade, p => Assert.Equal("Picos", p.Municipio));
-        Assert.Equal(2, dados.CidadesComPublicaNoEstado); // Picos e Teresina (o polo EaD não conta)
+        Assert.Equal(2, dados.CidadesComPublica); // Picos e Teresina (o polo EaD não conta)
     }
 
     [Fact]
@@ -108,5 +110,48 @@ public class FonteEducacaoBancoTests
 
         Assert.Equal(FonteEducacaoBanco.MaximoCursosListados, publicas.Count);
         Assert.All(publicas, p => Assert.True(p.Presencial));
+    }
+
+    [Fact]
+    public async Task Estado_soma_os_formados_do_estado_e_lista_as_principais_cidades()
+    {
+        var fonte = await Criar(
+            Formados("PI", "0913E01", 1200),
+            Formados("MG", "0913E01", 4000),
+            new MunicipioRef { CodigoIbge = "2211001", Nome = "Teresina", Uf = "PI" },
+            new MunicipioRef { CodigoIbge = "2208007", Nome = "Picos", Uf = "PI" },
+            Publico("2211001", "0913E01", "UFPI", concluintes: 90),
+            Publico("2208007", "0913E01", "UFPI", concluintes: 60));
+
+        var dados = (await fonte.ObterFormacaoAsync("2235", Geografia.Estado("PI")!.Localidade))!.Dados!;
+
+        Assert.Equal(1200, dados.ConcluintesArea);
+        Assert.Empty(dados.PublicasNaCidade);
+        Assert.Equal(2, dados.CidadesComPublica);
+        Assert.Equal(["Teresina", "Picos"], dados.PrincipaisCidades);
+    }
+
+    [Fact]
+    public async Task Regiao_soma_os_estados_da_regiao()
+    {
+        var fonte = await Criar(
+            Formados("PI", "0913E01", 1200),
+            Formados("CE", "0913E01", 2000),
+            Formados("MG", "0913E01", 4000));
+
+        var dados = (await fonte.ObterFormacaoAsync("2235", Geografia.Regiao("Nordeste")!.Localidade))!.Dados!;
+
+        Assert.Equal(3200, dados.ConcluintesArea);
+        Assert.Equal(7200, dados.ConcluintesBrasil);
+    }
+
+    [Fact]
+    public async Task Brasil_soma_tudo()
+    {
+        var fonte = await Criar(Formados("PI", "0913E01", 1200), Formados("", "0913E01", 10));
+
+        var dados = (await fonte.ObterFormacaoAsync("2235", Localidade.Brasil))!.Dados!;
+
+        Assert.Equal(1210, dados.ConcluintesArea);
     }
 }

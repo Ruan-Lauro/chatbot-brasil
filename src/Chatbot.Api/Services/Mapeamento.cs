@@ -17,6 +17,16 @@ public static class Mapeamento
 
     public static OcupacaoDto ParaDto(this Ocupacao o) => new(o.CboFamilia, o.Nome);
 
+    public static LocalDto ParaDto(this Localidade l) => new(NivelTexto(l.Nivel), l.Codigo, l.Nome);
+
+    public static string NivelTexto(NivelLocalidade nivel) => nivel switch
+    {
+        NivelLocalidade.Municipio => "municipio",
+        NivelLocalidade.Estado => "estado",
+        NivelLocalidade.Regiao => "regiao",
+        _ => "brasil",
+    };
+
     public static SerieDto ParaDto(this SerieTemporal s) =>
         new(s.Nome, s.Unidade, s.Pontos.Select(p => new PontoSerieDto(p.Ano, p.Valor)).ToList());
 
@@ -48,6 +58,21 @@ public static class Mapeamento
             "Emprego de ocupações parecidas nesta cidade",
         ],
         "Como está o emprego de [ocupação] em [cidade] nos últimos [5] anos?");
+
+    /// <summary>Sem dado da ocupação no lugar pedido: sugere olhar uma área maior.</summary>
+    public static SugestaoDto SugestaoOcupacaoSemDados(Ocupacao ocupacao, Localidade area, string motivo) => new(
+        motivo,
+        area.Nivel switch
+        {
+            NivelLocalidade.Municipio =>
+            [
+                $"Emprego de {ocupacao.Nome.ToLowerInvariant()} no estado inteiro ou no Brasil",
+                "Emprego de ocupações parecidas nesta cidade",
+            ],
+            NivelLocalidade.Brasil => ["Emprego de ocupações parecidas no Brasil"],
+            _ => [$"Emprego de {ocupacao.Nome.ToLowerInvariant()} no Brasil inteiro", "Emprego de ocupações parecidas nesse lugar"],
+        },
+        "Vale a pena ser [profissão] em [cidade, estado ou região]?");
 
     /// <summary>Taxa (0,0456) → percentual com uma casa (4,6).</summary>
     public static decimal? Percentual(decimal? taxa) => taxa is null ? null : Math.Round(taxa.Value * 100, 1);

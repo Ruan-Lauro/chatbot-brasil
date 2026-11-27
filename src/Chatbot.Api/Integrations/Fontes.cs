@@ -41,8 +41,9 @@ public interface IFonteMunicipios
 public interface IFonteEducacao
 {
     /// <summary>
-    /// Formados por ano e cursos públicos ligados à família CBO. <c>null</c> quando a ocupação
+    /// Formados por ano e cursos públicos ligados à família CBO, na área pedida (cidade, estado,
+    /// região ou Brasil). <c>null</c> quando a ocupação
     /// não tem curso superior correspondente (ex.: técnicos, que se formam no ensino médio técnico).
     /// </summary>
-    Task<ResultadoFonte<DadosFormacao>?> ObterFormacaoAsync(string cboFamilia, Municipio municipio, CancellationToken ct = default);
+    Task<ResultadoFonte<DadosFormacao>?> ObterFormacaoAsync(string cboFamilia, Localidade area, CancellationToken ct = default);
 }

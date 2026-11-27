@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Chatbot.Api.Models;
 
 namespace Chatbot.Api.Agent;
 
@@ -16,7 +17,8 @@ public sealed record IntencaoExtraida(
     IReadOnlyList<string> Ocupacoes,
     string? Municipio,
     string? Uf,
-    int Anos);
+    int Anos,
+    string? Regiao = null);
 
 /// <summary>
 /// Passo 1 do agente: a IA transforma a pergunta livre em JSON (saída estruturada).
@@ -36,9 +38,12 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
             "ocupacoes": { "type": "array", "items": { "type": "string" }, "maxItems": 3 },
             "municipio": { "type": ["string", "null"] },
             "uf": { "type": ["string", "null"] },
+            "regiao": { "anyOf": [
+              { "type": "string", "enum": ["norte", "nordeste", "sudeste", "sul", "centro_oeste"] },
+              { "type": "null" } ] },
             "anos": { "type": ["integer", "null"] }
           },
-          "required": ["intencao", "ocupacoes", "municipio", "uf", "anos"]
+          "required": ["intencao", "ocupacoes", "municipio", "uf", "regiao", "anos"]
         }
         """).RootElement.Clone();
 
@@ -95,7 +100,9 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
         int? anos = raiz.TryGetProperty("anos", out var a) && a.ValueKind == JsonValueKind.Number ? a.GetInt32() : null;
         anos ??= AnosCitados(pergunta); // a IA às vezes esquece; o texto original não mente
 
-        return new IntencaoExtraida(tipo, ocupacoes, Texto(raiz, "municipio"), uf, Math.Clamp(anos ?? AnosPadrao, 2, 15));
+        var regiao = Geografia.Regiao(Texto(raiz, "regiao"))?.Nome;
+
+        return new IntencaoExtraida(tipo, ocupacoes, Texto(raiz, "municipio"), uf, Math.Clamp(anos ?? AnosPadrao, 2, 15), regiao);
     }
 
     private static string? Texto(JsonElement raiz, string campo) =>

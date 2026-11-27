@@ -83,6 +83,17 @@ public class DataVivaClientTests
     }
 
     [Fact]
+    public async Task Regiao_usa_nivel_regiao_com_o_codigo_IBGE_da_regiao()
+    {
+        var http = HttpFalso.ComArquivo("dataviva_rais_evolucao_mg_3222.txt");
+
+        await Criar(http).ObterSerieOcupacaoAsync("3222", Localidade.DoRegiao("2", "Nordeste"));
+
+        var url = Assert.Single(http.UrlsChamadas);
+        Assert.Contains("nivel=regiao&loc=2&", url);
+    }
+
+    [Fact]
     public async Task Brasil_usa_nivel_regiao_sem_localidade()
     {
         var http = HttpFalso.ComArquivo("dataviva_rais_evolucao_brasil_3222.txt");

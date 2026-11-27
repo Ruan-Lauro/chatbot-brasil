@@ -113,4 +113,35 @@ public class ExtratorIntencaoTests
         using var doc = System.Text.Json.JsonDocument.Parse(Apoio.Fixtures.Ler("ollama_extracao.json"));
         return doc.RootElement.GetProperty("message").GetProperty("content").GetString()!;
     }
+
+    [Theory]
+    [InlineData("nordeste", "Nordeste")]
+    [InlineData("centro_oeste", "Centro-Oeste")]
+    [InlineData("Sul", "Sul")]
+    public async Task Le_a_regiao_e_normaliza_o_nome(string daIa, string esperado)
+    {
+        ModeloResponde($$"""{"intencao":"carreira","ocupacoes":["Enfermeiro"],"municipio":null,"uf":null,"regiao":"{{daIa}}","anos":null}""");
+
+        Assert.Equal(esperado, (await Extrair("Vale a pena ser enfermeiro?"))!.Regiao);
+    }
+
+    [Fact]
+    public async Task Regiao_inventada_vira_nula()
+    {
+        ModeloResponde("""{"intencao":"carreira","ocupacoes":["Enfermeiro"],"municipio":null,"uf":null,"regiao":"litoral","anos":null}""");
+
+        Assert.Null((await Extrair("Vale a pena ser enfermeiro?"))!.Regiao);
+    }
+
+    [Fact]
+    public async Task Esquema_pede_a_regiao()
+    {
+        ModeloResponde("""{"intencao":"carreira","ocupacoes":[],"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+
+        await Extrair("qualquer");
+
+        await _modelo.Received(1).GerarAsync(
+            Arg.Is<PedidoModelo>(p => p.Esquema!.Value.GetProperty("properties").ToString().Contains("\"regiao\"")),
+            Arg.Any<CancellationToken>());
+    }
 }

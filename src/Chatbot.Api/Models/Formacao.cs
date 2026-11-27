@@ -9,14 +9,22 @@ public sealed record OfertaPublica(string Instituicao, string Curso, string Muni
 /// </summary>
 /// <param name="Ano">Ano do Censo.</param>
 /// <param name="Cursos">Nomes dos cursos considerados (ex.: "Enfermagem").</param>
-/// <param name="ConcluintesEstado">Formados no ano em cursos presenciais e a distância com sede no estado.</param>
+/// <param name="ConcluintesArea">
+/// Formados no ano (presencial e a distância) na área comparada: o estado, quando a pergunta é
+/// sobre uma cidade ou um estado; a região; ou o Brasil.
+/// </param>
 /// <param name="ConcluintesBrasil">Formados no ano no Brasil inteiro.</param>
-/// <param name="PublicasNaCidade">Cursos públicos e gratuitos na própria cidade.</param>
-/// <param name="CidadesComPublicaNoEstado">Quantas cidades do estado têm curso público presencial na área.</param>
+/// <param name="PublicasNaCidade">Cursos públicos e gratuitos na própria cidade (só quando a pergunta é sobre uma cidade).</param>
+/// <param name="CidadesComPublica">Quantas cidades da área têm curso público presencial na área.</param>
+/// <param name="PrincipaisCidades">Cidades da área com mais formados em cursos públicos presenciais (até 5).</param>
 public sealed record DadosFormacao(
     int Ano,
     IReadOnlyList<string> Cursos,
-    decimal ConcluintesEstado,
+    decimal ConcluintesArea,
     decimal ConcluintesBrasil,
     IReadOnlyList<OfertaPublica> PublicasNaCidade,
-    int CidadesComPublicaNoEstado);
+    int CidadesComPublica,
+    IReadOnlyList<string>? PrincipaisCidades = null)
+{
+    public IReadOnlyList<string> PrincipaisCidades { get; init; } = PrincipaisCidades ?? [];
+}

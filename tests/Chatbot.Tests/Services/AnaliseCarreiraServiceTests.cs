@@ -28,6 +28,7 @@ public class AnaliseCarreiraServiceTests
         RespondeEmprego(JuizDeFora.Estado, Emprego(90000, 100000, 2600, 3000));
         RespondeEmprego(Localidade.Brasil, Emprego(900000, 1000000, 2700, 3100));
         RespondeTotal(JuizDeFora, Emprego(140000, 150000, 2400, 2700));
+        RespondeTotal(JuizDeFora.Estado, Emprego(4500000, 5000000, 2500, 2900));
         RespondeTotal(Localidade.Brasil, Emprego(55000000, 60000000, 3000, 3500));
         _inflacao.ObterIpcaAnualAsync(Arg.Any<CancellationToken>()).Returns(ResultadoFonte<SerieTemporal>.Sucesso(
             new SerieTemporal("IPCA", "índice", [new PontoSerie(2020, 5000), new PontoSerie(2025, 6200)]), "IPCA", Agora));
@@ -51,7 +52,7 @@ public class AnaliseCarreiraServiceTests
     private AnaliseCarreiraService Criar() =>
         new(_repositorio, _emprego, _inflacao, new AvaliadorCarreira(new RegrasCarreira()), _educacao);
 
-    private static EmpregoQuery Query => new() { Municipio = "3136702", Anos = 5 };
+    private static AnaliseQuery Query => new() { Municipio = "3136702", Anos = 5 };
 
     [Fact]
     public async Task Junta_cidade_estado_Brasil_e_inflacao_e_devolve_veredito()
@@ -70,7 +71,7 @@ public class AnaliseCarreiraServiceTests
     [Fact]
     public async Task Formacao_do_INEP_entra_no_veredito_e_nas_fontes()
     {
-        _educacao.ObterFormacaoAsync("3222", JuizDeFora, Arg.Any<CancellationToken>()).Returns(
+        _educacao.ObterFormacaoAsync("3222", Arg.Is<Localidade>(l => l.Codigo == "3136702"), Arg.Any<CancellationToken>()).Returns(
             ResultadoFonte<DadosFormacao>.Sucesso(new DadosFormacao(2024, ["Enfermagem"], 4000, 50000, [], 10),
                 "Censo da Educação Superior 2024 (INEP)", Agora));
 
@@ -123,6 +124,49 @@ public class AnaliseCarreiraServiceTests
             .Returns(ResultadoFonte<SerieEmprego>.Erro("fora do ar", "RAIS", Agora));
 
         Assert.Equal(StatusServico.Indisponivel, (await Criar().ObterAsync("3222", Query)).Status);
+    }
+
+    [Fact]
+    public async Task Estado_compara_com_o_Brasil_sem_buscar_cidade()
+    {
+        var resposta = (await Criar().ObterAsync("3222", new AnaliseQuery { Uf = "MG" })).Valor!;
+
+        Assert.True(resposta.DadosSuficientes);
+        Assert.Equal("estado", resposta.Local.Nivel);
+        Assert.Equal("MG", resposta.Local.Nome);
+        await _repositorio.DidNotReceive().ObterMunicipioAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _emprego.Received().ObterSerieTotalAsync(JuizDeFora.Estado, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Sem_local_analisa_o_Brasil_sem_repetir_consultas()
+    {
+        var resposta = (await Criar().ObterAsync("3222", new AnaliseQuery())).Valor!;
+
+        Assert.Equal("brasil", resposta.Local.Nivel);
+        Assert.NotNull(resposta.Veredito);
+        await _emprego.Received(1).ObterSerieOcupacaoAsync("3222", Localidade.Brasil, Arg.Any<CancellationToken>());
+        await _emprego.Received(1).ObterSerieTotalAsync(Localidade.Brasil, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Regiao_busca_a_serie_da_regiao()
+    {
+        var nordeste = Geografia.Regiao("Nordeste")!.Localidade;
+        RespondeEmprego(nordeste, Emprego(30000, 36000, 2500, 2900));
+        RespondeTotal(nordeste, Emprego(9000000, 10000000, 2200, 2500));
+
+        var resposta = (await Criar().ObterAsync("3222", new AnaliseQuery { Regiao = "nordeste" })).Valor!;
+
+        Assert.Equal("regiao", resposta.Local.Nivel);
+        Assert.Equal("Nordeste", resposta.Local.Nome);
+        Assert.True(resposta.DadosSuficientes);
+    }
+
+    [Fact]
+    public async Task Estado_inexistente_e_NaoEncontrado()
+    {
+        Assert.Equal(StatusServico.NaoEncontrado, (await Criar().ObterAsync("3222", new AnaliseQuery { Uf = "XX" })).Status);
     }
 
     [Fact]

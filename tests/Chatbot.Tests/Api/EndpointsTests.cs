@@ -78,6 +78,26 @@ public class EndpointsTests : IClassFixture<ApiDeTeste>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Analise_do_estado_inteiro_pela_sigla()
+    {
+        var resposta = await _http.GetFromJsonAsync<AnaliseCarreiraResponse>("/api/v1/ocupacoes/3222/analise?uf=MG");
+
+        Assert.True(resposta!.DadosSuficientes);
+        Assert.Equal("estado", resposta.Local.Nivel);
+        Assert.Equal("ok", resposta.Indicadores.Single(i => i.Codigo == "quociente_locacional").Status);
+    }
+
+    [Fact]
+    public async Task Analise_sem_local_e_do_Brasil()
+    {
+        var resposta = await _http.GetFromJsonAsync<AnaliseCarreiraResponse>("/api/v1/ocupacoes/3222/analise");
+
+        Assert.True(resposta!.DadosSuficientes);
+        Assert.Equal("brasil", resposta.Local.Nivel);
+        Assert.DoesNotContain(resposta.Indicadores, i => i.Codigo == "quociente_locacional");
+    }
+
+    [Fact]
     public async Task Chat_responde_pergunta_livre_com_veredito()
     {
         var resposta = await _http.PostAsJsonAsync("/api/v1/chat",
@@ -128,6 +148,7 @@ public class EndpointsTests : IClassFixture<ApiDeTeste>, IAsyncLifetime
     [InlineData("/api/v1/ocupacoes/3222/emprego?municipio=3136702&anos=30")]
     [InlineData("/api/v1/municipios/313670/perfil")]
     [InlineData("/api/v1/ocupacoes/3222/analise?municipio=31")]
+    [InlineData("/api/v1/ocupacoes/3222/analise?municipio=3136702&uf=MG")]
     public async Task Parametros_invalidos_devolvem_400(string url)
     {
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync(url)).StatusCode);

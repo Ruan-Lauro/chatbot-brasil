@@ -50,7 +50,7 @@ internet e sem banco.
 | `DTOs/` | Contratos da API: o formato exato do JSON que entra e sai | `BuscaQuery`, `EmpregoQuery`, `AnaliseCarreiraResponse`, `VereditoDto` |
 | `Services/` | Casos de uso: juntam fontes, repositório e análise | `AnaliseCarreiraService`, `EmpregoOcupacaoService`, `PerfilMunicipioService`, `BuscaService` |
 | `Services/Analise/` | A lógica de economista: fórmulas e regras do veredito | `CalculadoraIndicadores`, `AvaliadorCarreira`, `RegrasCarreira` |
-| `Models/` | Domínio: objetos com regras próprias, sem dependências | `Municipio`, `Ocupacao`, `Localidade`, `SerieTemporal`, `Veredito`, `ResultadoFonte<T>`, `DadosFormacao`, `CursosDaOcupacao` |
+| `Models/` | Domínio: objetos com regras próprias, sem dependências | `Municipio`, `Ocupacao`, `Localidade`, `Geografia`, `SerieTemporal`, `Veredito`, `ResultadoFonte<T>`, `DadosFormacao`, `CursosDaOcupacao` |
 | `Integrations/` | Clientes das APIs externas, atrás de interfaces | `IFonteEmprego`, `IFonteDemografia`, `IFonteInflacao`, `IFonteEducacao`, `DataVivaClient`, `SidraClient` |
 | `Integrations/Inep/` | Leitura dos microdados do Censo da Educação Superior (CSV Latin-1 dentro do zip) | `LeitorCensoSuperior` |
 | `Integrations/Cache/` | Cache na frente das fontes, sem que elas saibam | `CacheDados`, `FonteEmpregoComCache`, `CacheDeFonte` |
@@ -271,7 +271,7 @@ Prefixo `/api/v1`, JSON em camelCase, erros em **ProblemDetails**.
 | GET | `/municipios/{codigo}/perfil` | População e emprego formal da cidade | 0 ✅ |
 | GET | `/ocupacoes?busca=tecnico enfermagem` | Nome → família CBO | 0 ✅ |
 | GET | `/ocupacoes/{cbo}/emprego?municipio=&anos=` | Séries de emprego e salário | 0 ✅ |
-| GET | `/ocupacoes/{cbo}/analise?municipio=&anos=` | **Veredito "vale a pena?"** | 1 ✅ |
+| GET | `/ocupacoes/{cbo}/analise?municipio=` ou `?uf=` ou `?regiao=` (sem nenhum: Brasil) `&anos=` | **Veredito "vale a pena?"** na cidade, estado, região ou Brasil | 1 ✅ |
 | POST | `/chat` | Pergunta livre respondida pela IA (limite de 30 por hora por IP) | 2 ✅ |
 | GET | `/setores/{cnae}/analise?municipio=` | Análise de setor | 4 ⏳ |
 | GET | `/empresas/{cnpj}/analise` | Análise do mercado de uma empresa | 4 ⏳ |
@@ -306,18 +306,18 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **282 testes**, que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **352 testes**, que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
 |---|---|---|
-| Models | 61 | Regras puras: validação de códigos, CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-para curso → ocupação |
-| DTOs | 12 | Validação das requisições (`DataAnnotations`) |
-| Integrations | 44 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitor dos microdados do INEP (amostras com linhas reais) |
-| Data | 18 | Busca por nome e dados de formação com EF Core InMemory |
-| Services | 63 | Calculadora, avaliador, importação do INEP e casos de uso com fontes falsas (NSubstitute) |
-| Agent | 61 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (inclusive os erros reais da IA viraram casos de teste) |
-| Api | 23 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON, chat e troca de provedor de IA |
+| Models | 95 | Regras puras: validação de códigos, CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-para curso → ocupação, estados e regiões (inclusive achar o lugar escrito na pergunta) |
+| DTOs | 19 | Validação das requisições (`DataAnnotations` e `IValidatableObject`) |
+| Integrations | 45 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitor dos microdados do INEP (amostras com linhas reais) |
+| Data | 21 | Busca por nome e dados de formação (cidade, estado, região e Brasil) com EF Core InMemory |
+| Services | 73 | Calculadora, avaliador, importação do INEP e casos de uso com fontes falsas (NSubstitute) |
+| Agent | 73 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (inclusive os erros reais da IA viraram casos de teste) |
+| Api | 26 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON, chat e troca de provedor de IA |
 
 ```powershell
 dotnet test
@@ -375,6 +375,25 @@ sequenceDiagram
   agente se comporta igual com qualquer provedor.
 
 > ⚠️ A chave da API da Anthropic ainda não foi enviada: o provedor só foi testado com respostas gravadas.
+
+## Onde analisar: cidade, estado, região ou Brasil
+
+`Localidade` tem quatro níveis (`Municipio`, `Estado`, `Regiao`, `Brasil`) e o avaliador
+recebe a área, não mais uma cidade. `Geografia` guarda os 27 estados e as 5 regiões com os
+códigos do IBGE, que são os mesmos do DataViva (`nivel=regiao&loc=2` = Nordeste).
+
+| Pergunta sobre | Comparada com | Se tiver poucos empregos (< 50), a tendência usada é | Concentração (QL) | Formados contados em |
+|---|---|---|---|---|
+| Cidade | estado e Brasil | do estado | sim | estado |
+| Estado | Brasil | do Brasil | sim | estado |
+| Região | Brasil | do Brasil | sim | estados da região |
+| Brasil | nada | — | não se aplica | Brasil (informativo, sem pontos) |
+
+No chat, o lugar é decidido pelo código, não pela IA (`AgenteChat.ResolverLugarAsync`):
+cidade citada → estado escrito na pergunta → região escrita na pergunta → Brasil inteiro,
+com o aviso de que a pergunta não citou lugar. A UF que a IA dá só vale se a pergunta citar
+o estado; "Piauí" no campo da cidade vira o estado; "São Paulo" sozinho é a cidade, e "estado
+de São Paulo" é o estado.
 
 ## Formação superior (Fase 3)
 

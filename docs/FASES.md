@@ -163,7 +163,7 @@ Com a regra, Picos continua 🟢, porque mesmo o ritmo típico é forte, mas com
 
 | Confiança | Quando |
 |---|---|
-| **Alta** | Todos os indicadores que se aplicam tinham dados (4, ou 5 com a formação da Fase 3) |
+| **Alta** | Todos os indicadores que se aplicam tinham dados (3 no Brasil inteiro; 4, ou 5 com a formação, nos outros lugares) |
 | **Média** | Faltou algum indicador que se aplicava |
 | **Baixa** | Menos de 50 empregos na cidade, só 1 indicador, ou série com menos de 3 anos |
 
@@ -370,6 +370,35 @@ para média.
 **Limites:** o estado é a região usada (formados se mudam, mas é a melhor aproximação
 disponível); a família CBO principal recebe todos os formados do curso (ex.: Medicina
 fica só em médicos clínicos).
+
+### Cidade, estado, região ou Brasil (depois da Fase 3)
+
+**Problema real:** *"Vale a pena estudar para o setor de desenvolvimento no Piauí?"*
+respondia "Em qual cidade?". Exigir cidade atrapalhava quem pensa no estado, na região ou
+no país.
+
+**Agora:** a análise funciona em quatro níveis, com as mesmas regras de pontos:
+
+| Pergunta sobre | Comparação | Indicadores que pontuam |
+|---|---|---|
+| Cidade | estado e Brasil | os 5 (tendência, salário, ganho real, concentração, formados) |
+| Estado ou região | Brasil | os 5 |
+| Brasil inteiro | nenhuma | tendência, salário e ganho real; formados só informativo |
+
+Sem lugar na pergunta, a análise é do Brasil e a resposta avisa. No Brasil não há
+concentração (o Brasil comparado com ele mesmo é sempre 1) e a razão de formados não
+pontua; ela também não vai para a IA, porque o modelo local opinava sobre ela ("muita" numa
+tentativa, "pouca" na outra). Em estado e região, "onde estudar de graça" lista as cidades
+com mais formados em cursos públicos.
+
+**Exemplos reais:**
+
+| Pergunta | Veredito | Destaques |
+|---|---|---|
+| Analistas de TI no Piauí | 🟡 Depende (2, média) | 8,4% ao ano; profissão rara em PI; 56 formados por 100 empregos (Brasil: 20,3) |
+| Analistas de TI no Nordeste | 🟡 Depende (1, alta) | 8,3% ao ano; rara na região; 42,8 formados por 100 empregos |
+| Analistas de TI no Brasil | 🟢 Boa aposta (3, alta) | 7,7% ao ano; salário 151% acima da média do país |
+| Enfermeiros em MG | 🟡 Depende (2, alta) | salário perdendo para a inflação (−2,3% ao ano) |
 
 ### Ajuste no detector de salto (achado ao validar a Fase 3)
 

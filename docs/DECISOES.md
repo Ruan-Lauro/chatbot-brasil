@@ -542,3 +542,26 @@ Os seis casos reais anteriores mantiveram o veredito.
 teste com a IA real.
 
 **Testes:** 282 passando.
+
+## 16. Cidade, estado, região ou Brasil (26/11/2026)
+
+**Caso:** *"Vale a pena estudar para o setor de desenvolvimento no Piauí?"* respondia
+"Em qual cidade?". O dono do projeto pediu para trabalhar com cidade, estado, região e país.
+
+**Decisões:**
+- `NivelLocalidade.Regiao` e `Geografia` (27 estados e 5 regiões com os códigos do IBGE).
+  O DataViva aceita `nivel=regiao&loc=1..5`; a soma das 5 regiões bate com o total do Brasil.
+- `DadosCarreira` recebe a área (`Localidade`) e a série "de cima": estado para cidade,
+  Brasil para estado e região, nenhuma para o Brasil. O avaliador escreve "em PI", "no
+  Nordeste", "no Brasil" e "o estado concentra…" conforme o nível.
+- `GET /analise` aceita `municipio`, `uf` ou `regiao` (só um; sem nenhum, o Brasil). A
+  resposta troca `municipio` por `local` (`nivel`, `codigo`, `nome`).
+- No Brasil: sem concentração e sem pontos para formados (não há com quem comparar). A
+  confiança alta exige só os indicadores que se aplicam.
+- No chat, o código decide o lugar: cidade citada, estado escrito na pergunta, região
+  escrita na pergunta ou Brasil (com aviso). A UF da IA só vale se a pergunta citar o
+  estado; "São Paulo" sozinho é a cidade.
+- Erros da IA local nos testes reais viraram regras: a razão de formados sem comparação
+  não vai para a IA, e o prompt diz que "onde estudar de graça" não muda o mercado.
+
+**Testes:** 352 passando. Os casos reais anteriores (Juiz de Fora, Picos…) mantiveram o veredito.

@@ -13,10 +13,10 @@ public interface IAvaliador<in TDados>
 /// <summary>Tudo que o avaliador de carreira precisa, já buscado nas fontes.</summary>
 public sealed record DadosCarreira(
     Ocupacao Ocupacao,
-    Municipio Municipio,
+    Localidade Area,
     int Anos,
     SerieEmprego? Local,
-    SerieEmprego? Estado,
+    SerieEmprego? Superior,
     SerieEmprego? Brasil,
     SerieEmprego? TotalLocal,
     SerieEmprego? TotalBrasil,
@@ -27,18 +27,29 @@ public sealed record DadosCarreira(
 {
     /// <summary>A ocupação tem curso superior correspondente (senão, a formação não entra na nota).</summary>
     public bool TemCursoSuperior => Formacao is not null;
+
+    public bool EhBrasil => Area.Nivel == NivelLocalidade.Brasil;
+
+    /// <summary>
+    /// A área "de cima" (série <see cref="Superior"/>), usada quando a área tem poucos empregos:
+    /// o estado da cidade; o Brasil para estado e região; nenhuma para o Brasil.
+    /// </summary>
+    public Localidade? AreaAcima => Geografia.AreaAcima(Area);
+
+    /// <summary>Onde se contam os formados: o estado para uma cidade; a própria área nos outros casos.</summary>
+    public Localidade AreaFormacao => Area.Nivel == NivelLocalidade.Municipio ? AreaAcima ?? Area : Area;
 }
 
 /// <summary>Limites usados nas regras. Ficam num lugar só para ajustar e testar com facilidade.</summary>
 public sealed class RegrasCarreira
 {
-    /// <summary>Abaixo disto, os números da cidade oscilam demais: usamos a tendência do estado.</summary>
+    /// <summary>Abaixo disto, os números do lugar oscilam demais: usamos a tendência da área de cima (estado ou Brasil).</summary>
     public int VolumeMinimoLocal { get; init; } = 50;
 
     /// <summary>Crescimento do emprego (% ao ano) acima do qual a tendência vale +2.</summary>
     public decimal CrescimentoForte { get; init; } = 3.0m;
 
-    /// <summary>Salário em relação à média da cidade (média = 100).</summary>
+    /// <summary>Salário em relação à média do lugar (média = 100).</summary>
     public decimal SalarioAlto { get; init; } = 120m;
     public decimal SalarioBaixo { get; init; } = 80m;
 
@@ -46,7 +57,7 @@ public sealed class RegrasCarreira
     public decimal GanhoRealBom { get; init; } = 1.0m;
     public decimal PerdaRealRuim { get; init; } = -1.0m;
 
-    /// <summary>Quociente locacional: polo da profissão ou profissão rara na cidade.</summary>
+    /// <summary>Quociente locacional: polo da profissão ou profissão rara no lugar (não se aplica ao Brasil).</summary>
     public decimal QuocientePolo { get; init; } = 1.2m;
     public decimal QuocienteRaro { get; init; } = 0.5m;
 
@@ -84,7 +95,7 @@ public sealed class RegrasCarreira
 }
 
 /// <summary>
-/// "Vale a pena trabalhar nessa profissão nessa cidade?" Regras determinísticas e explicáveis:
+/// "Vale a pena trabalhar nessa profissão nesse lugar (cidade, estado, região ou Brasil)?" Regras determinísticas e explicáveis:
 /// cada indicador soma ou tira pontos, e cada ponto vira uma frase em <see cref="Veredito.Motivos"/>.
 /// </summary>
 public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosCarreira>
@@ -97,7 +108,7 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         if (d.Local is null || d.Local.Vinculos.Vazia)
         {
             return new Avaliacao(false, null, [], avisos,
-                $"A RAIS não registra empregos formais de {d.Ocupacao.Nome.ToLowerInvariant()} em {d.Municipio.NomeCompleto}.");
+                $"A RAIS não registra empregos formais de {d.Ocupacao.Nome.ToLowerInvariant()} {d.Area.Em}.");
         }
 
         var localVinculos = d.Local.Vinculos.Recorte(d.Anos);
@@ -105,32 +116,32 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         var volumeLocal = localVinculos.Ultimo.Valor;
         var poucosEmpregos = volumeLocal < regras.VolumeMinimoLocal;
 
-        // Base da tendência: a cidade, ou o estado quando a cidade tem poucos empregos.
-        var (baseTendencia, nomeBase) = poucosEmpregos && d.Estado is not null
-            ? (d.Estado, d.Municipio.Uf)
-            : (d.Local, d.Municipio.NomeCompleto);
-        if (poucosEmpregos)
+        // Base da tendência: o próprio lugar, ou a área de cima quando o lugar tem poucos empregos.
+        var usaAreaAcima = poucosEmpregos && d.Superior is not null && d.AreaAcima is not null;
+        var (baseTendencia, lugarBase) = usaAreaAcima ? (d.Superior!, d.AreaAcima!) : (d.Local, d.Area);
+        if (usaAreaAcima)
         {
-            avisos.Add($"{d.Municipio.NomeCompleto} tem poucos empregos formais nessa ocupação ({Formatar.Numero(volumeLocal)}). " +
-                       $"Por isso a tendência considerada é a de {nomeBase}.");
+            avisos.Add($"{Maiuscula(d.Area.Nome)} tem poucos empregos formais nessa ocupação ({Formatar.Numero(volumeLocal)}). " +
+                       $"Por isso a tendência considerada é a {lugarBase.De}.");
         }
 
         var motivos = new List<string>();
         var indicadores = new List<Indicador>
         {
-            Indicador.Informativo("empregos_formais", $"Empregos formais em {d.Municipio.NomeCompleto} ({ultimoAno})",
+            Indicador.Informativo("empregos_formais", $"Empregos formais {d.Area.Em} ({ultimoAno})",
                 volumeLocal, "vínculos", d.FonteRais),
         };
 
-        var (tendencia, saltoEmprego) = AvaliarTendencia(d, baseTendencia, nomeBase, motivos, indicadores);
+        var (tendencia, saltoEmprego) = AvaliarTendencia(d, baseTendencia, lugarBase, motivos, indicadores);
         var salario = AvaliarSalarioRelativo(d, ultimoAno, motivos, indicadores);
-        var (ganhoReal, saltoSalario) = AvaliarGanhoReal(d, poucosEmpregos ? baseTendencia : d.Local, nomeBase, motivos, indicadores);
+        var (ganhoReal, saltoSalario) = AvaliarGanhoReal(d, baseTendencia, lugarBase, motivos, indicadores);
         var concentracao = AvaliarConcentracao(d, ultimoAno, volumeLocal, encolhendo: tendencia < 0, motivos, indicadores);
         var formacao = AvaliarFormacao(d, motivos, indicadores);
 
-        int?[] pontos = d.TemCursoSuperior
-            ? [tendencia, salario, ganhoReal, concentracao, formacao]
-            : [tendencia, salario, ganhoReal, concentracao];
+        // Só contam os indicadores que se aplicam: no Brasil não há concentração nem comparação de formados.
+        var pontos = new List<int?> { tendencia, salario, ganhoReal };
+        if (!d.EhBrasil) pontos.Add(concentracao);
+        if (d.TemCursoSuperior && !d.EhBrasil) pontos.Add(formacao);
         var total = pontos.Sum(p => p ?? 0);
         var avaliados = pontos.Count(p => p is not null);
 
@@ -140,7 +151,7 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         var confianca = poucosEmpregos || avaliados <= 1 || baseTendencia.Vinculos.Recorte(d.Anos).Pontos.Count < 3
             ? Confianca.Baixa
-            : avaliados == pontos.Length ? Confianca.Alta
+            : avaliados == pontos.Count ? Confianca.Alta
             : Confianca.Media;
 
         // Um salto num único ano torna a tendência menos previsível: confiança no máximo média.
@@ -162,16 +173,20 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
     /// <returns>Os pontos e se a tendência tem um salto concentrado num ano.</returns>
     private (int? Pontos, bool Salto) AvaliarTendencia(
-        DadosCarreira d, SerieEmprego base_, string nomeBase, List<string> motivos, List<Indicador> indicadores)
+        DadosCarreira d, SerieEmprego base_, Localidade lugar, List<string> motivos, List<Indicador> indicadores)
     {
         var serie = base_.Vinculos.Recorte(d.Anos);
         var cagr = serie.CalcularCagr();
-        var brasil = d.Brasil?.Vinculos.Recorte(d.Anos).CalcularCagr();
-        indicadores.Add(Indicador.Informativo("crescimento_anual_emprego_brasil",
-            $"Crescimento do emprego por ano no Brasil ({serie.Periodo})", Percentual(brasil), "%", d.FonteRais));
+        // Comparar o Brasil com ele mesmo não diz nada.
+        var brasil = lugar.Nivel == NivelLocalidade.Brasil ? null : d.Brasil?.Vinculos.Recorte(d.Anos).CalcularCagr();
+        if (lugar.Nivel != NivelLocalidade.Brasil)
+        {
+            indicadores.Add(Indicador.Informativo("crescimento_anual_emprego_brasil",
+                $"Crescimento do emprego por ano no Brasil ({serie.Periodo})", Percentual(brasil), "%", d.FonteRais));
+        }
 
         const string codigo = "crescimento_anual_emprego";
-        var nome = $"Crescimento do emprego por ano em {nomeBase} ({serie.Periodo})";
+        var nome = $"Crescimento do emprego por ano {lugar.Em} ({serie.Periodo})";
         if (cagr is null)
         {
             indicadores.Add(Indicador.SemDado(codigo, nome, "%", d.FonteRais, "Série curta demais para medir a tendência."));
@@ -180,8 +195,8 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         var valor = Percentual(cagr)!.Value;
         var frase = (valor >= 0
-            ? $"Empregos crescendo {Formatar.Percentual(cagr.Value)} ao ano em {nomeBase}"
-            : $"Empregos diminuindo {Formatar.Percentual(-cagr.Value)} ao ano em {nomeBase}") + CompararComBrasil(cagr.Value, brasil) + ".";
+            ? $"Empregos crescendo {Formatar.Percentual(cagr.Value)} ao ano {lugar.Em}"
+            : $"Empregos diminuindo {Formatar.Percentual(-cagr.Value)} ao ano {lugar.Em}") + CompararComBrasil(cagr.Value, brasil) + ".";
 
         // Um ano fora da curva distorce o CAGR: nesse caso os pontos usam o ritmo típico.
         var (salto, tipico) = SaltoQueDistorce(serie, cagr.Value, regras.SaltoMinimoEmprego);
@@ -195,7 +210,7 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
                   "o que pode ser algo pontual, como um fechamento; ";
             frase += $"no ritmo típico dos anos, a variação é de {Formatar.Percentual(tipico.Value)} ao ano.";
             indicadores.Add(Indicador.Informativo("crescimento_tipico_emprego",
-                $"Ritmo típico do emprego por ano em {nomeBase} (mediana)", valorPontuado, "%", d.FonteRais));
+                $"Ritmo típico do emprego por ano {lugar.Em} (mediana)", valorPontuado, "%", d.FonteRais));
         }
 
         var pontos = valorPontuado > regras.CrescimentoForte ? 2 : valorPontuado >= 0 ? 1 : -2;
@@ -211,19 +226,19 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         indicadores.Add(Indicador.Informativo("salario_medio", $"Salário médio mensal ({ano})", salario, "R$", d.FonteRais));
 
         const string codigo = "salario_vs_media_cidade";
-        const string nome = "Salário comparado à média da cidade (média = 100)";
+        var nome = $"Salário comparado à média {d.Area.DoTipo} (média = 100)";
         var indice = Mapeamento.Razao(salario, media);
         if (indice is null)
         {
-            indicadores.Add(Indicador.SemDado(codigo, nome, "índice", d.FonteRais, "Sem a média salarial da cidade."));
+            indicadores.Add(Indicador.SemDado(codigo, nome, "índice", d.FonteRais, $"Sem a média salarial {d.Area.DoTipo}."));
             return null;
         }
 
         var pontos = indice >= regras.SalarioAlto ? 1 : indice < regras.SalarioBaixo ? -1 : 0;
         var diferenca = indice.Value - 100;
         var frase = Math.Abs(diferenca) < 5
-            ? $"Salário na média da cidade ({Formatar.Dinheiro(salario!.Value)})."
-            : $"Salário {Formatar.Decimal1(Math.Abs(diferenca))}% {(diferenca > 0 ? "acima" : "abaixo")} da média da cidade ({Formatar.Dinheiro(salario!.Value)}).";
+            ? $"Salário na média {d.Area.DoTipo} ({Formatar.Dinheiro(salario!.Value)})."
+            : $"Salário {Formatar.Decimal1(Math.Abs(diferenca))}% {(diferenca > 0 ? "acima" : "abaixo")} da média {d.Area.DoTipo} ({Formatar.Dinheiro(salario!.Value)}).";
 
         motivos.Add(frase);
         indicadores.Add(new Indicador(codigo, nome, indice, "índice", StatusDado.Ok, frase, d.FonteRais, pontos));
@@ -232,7 +247,7 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
     /// <returns>Os pontos e se o salário real teve um salto concentrado num ano.</returns>
     private (int? Pontos, bool Salto) AvaliarGanhoReal(
-        DadosCarreira d, SerieEmprego base_, string nomeBase, List<string> motivos, List<Indicador> indicadores)
+        DadosCarreira d, SerieEmprego base_, Localidade lugar, List<string> motivos, List<Indicador> indicadores)
     {
         const string codigo = "crescimento_real_salario";
         const string nome = "Ganho do salário acima da inflação, por ano";
@@ -252,10 +267,10 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         var valor = Percentual(cagr)!.Value;
         var frase = valor > regras.GanhoRealBom
-            ? $"Salário subindo {Formatar.Percentual(cagr.Value)} ao ano acima da inflação em {nomeBase}."
+            ? $"Salário subindo {Formatar.Percentual(cagr.Value)} ao ano acima da inflação {lugar.Em}."
             : valor < regras.PerdaRealRuim
-                ? $"Salário perdendo para a inflação em {nomeBase} ({Formatar.Percentual(cagr.Value)} ao ano)."
-                : $"Salário acompanhando a inflação em {nomeBase}, sem ganho real relevante.";
+                ? $"Salário perdendo para a inflação {lugar.Em} ({Formatar.Percentual(cagr.Value)} ao ano)."
+                : $"Salário acompanhando a inflação {lugar.Em}, sem ganho real relevante.";
 
         var (salto, tipico) = SaltoQueDistorce(real, cagr.Value, regras.SaltoMinimoSalario);
         var valorPontuado = tipico is null ? valor : Percentual(tipico)!.Value;
@@ -282,8 +297,11 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
     private int? AvaliarConcentracao(
         DadosCarreira d, int ano, decimal volumeLocal, bool encolhendo, List<string> motivos, List<Indicador> indicadores)
     {
+        if (d.EhBrasil) return null; // o Brasil comparado com ele mesmo é sempre 1
+
         const string codigo = "quociente_locacional";
-        const string nome = "Concentração da profissão na cidade vs. Brasil (Brasil = 1)";
+        var nome = $"Concentração da profissão {d.Area.Em} vs. Brasil (Brasil = 1)";
+        var sujeito = Maiuscula(d.Area.Tipo);
         var ql = QuocienteLocacional(
             volumeLocal,
             ValorNoAno(d.TotalLocal?.Vinculos, ano),
@@ -291,12 +309,12 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
             ValorNoAno(d.TotalBrasil?.Vinculos, ano));
 
         var participacao = Mapeamento.Razao(volumeLocal, ValorNoAno(d.TotalLocal?.Vinculos, ano));
-        indicadores.Add(Indicador.Informativo("participacao_emprego_cidade", "Parte dos empregos formais da cidade",
+        indicadores.Add(Indicador.Informativo("participacao_emprego_cidade", $"Parte dos empregos formais {d.Area.DoTipo}",
             participacao, "%", d.FonteRais));
 
         if (ql is null)
         {
-            indicadores.Add(Indicador.SemDado(codigo, nome, "índice", d.FonteRais, "Faltam os totais da cidade ou do Brasil."));
+            indicadores.Add(Indicador.SemDado(codigo, nome, "índice", d.FonteRais, $"Faltam os totais {d.Area.DoTipo} ou do Brasil."));
             return null;
         }
 
@@ -304,13 +322,13 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         var polo = valor >= regras.QuocientePolo;
         var pontos = polo ? (encolhendo ? 0 : 1) : valor < regras.QuocienteRaro ? -1 : 0;
         var frase = polo && encolhendo
-            ? $"A cidade concentra {Formatar.Decimal1(valor)}× mais empregos nessa profissão que a média do Brasil, " +
+            ? $"{sujeito} concentra {Formatar.Decimal1(valor)}× mais empregos nessa profissão que a média do Brasil, " +
               "mas eles estão diminuindo: mais gente disputando as vagas que restam."
             : polo
-            ? $"A cidade concentra {Formatar.Decimal1(valor)}× mais empregos nessa profissão que a média do Brasil: é um polo."
+            ? $"{sujeito} concentra {Formatar.Decimal1(valor)}× mais empregos nessa profissão que a média do Brasil: é um polo."
             : valor < regras.QuocienteRaro
-                ? "A profissão é rara na cidade em comparação com o Brasil: menos portas abertas."
-                : "A cidade tem essa profissão em proporção parecida com a do Brasil.";
+                ? $"A profissão é rara {d.Area.Em} em comparação com o Brasil: menos portas abertas."
+                : $"{sujeito} tem essa profissão em proporção parecida com a do Brasil.";
 
         motivos.Add(frase);
         indicadores.Add(new Indicador(codigo, nome, valor, "índice", StatusDado.Ok, frase, d.FonteRais, pontos));
@@ -325,8 +343,9 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
     {
         if (d.Formacao is null) return null;
 
+        var area = d.AreaFormacao;
         const string codigo = "formados_por_100_empregos";
-        var nome = $"Formados por ano para cada 100 empregos formais em {d.Municipio.Uf}";
+        var nome = $"Formados por ano para cada 100 empregos formais {area.Em}";
         var fonte = d.Formacao.Fonte;
         if (!d.Formacao.TemDados)
         {
@@ -336,60 +355,102 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         var f = d.Formacao.Dados!;
         var cursos = ResumirCursos(f.Cursos);
-        var empregosEstado = ValorNoAnoOuUltimo(d.Estado?.Vinculos, f.Ano);
+        // Empregos da mesma área dos formados: o estado (série de cima) para uma cidade; a própria área nos outros casos.
+        var serieArea = d.Area.Nivel == NivelLocalidade.Municipio ? d.Superior : d.Local;
+        var empregosArea = ValorNoAnoOuUltimo(serieArea?.Vinculos, f.Ano);
         var empregosBrasil = ValorNoAnoOuUltimo(d.Brasil?.Vinculos, f.Ano);
         var pressaoBrasil = PorCem(f.ConcluintesBrasil, empregosBrasil);
-        indicadores.Add(Indicador.Informativo("formados_ano_estado", $"Formados em {cursos} em {d.Municipio.Uf} ({f.Ano})",
-            f.ConcluintesEstado, "pessoas", fonte));
-        indicadores.Add(Indicador.Informativo("formados_por_100_empregos_brasil",
-            $"Formados por ano para cada 100 empregos formais no Brasil ({f.Ano})", pressaoBrasil, "formados", fonte));
+        indicadores.Add(Indicador.Informativo("formados_ano_estado", $"Formados em {cursos} {area.Em} ({f.Ano})",
+            f.ConcluintesArea, "pessoas", fonte));
+        if (!d.EhBrasil)
+        {
+            indicadores.Add(Indicador.Informativo("formados_por_100_empregos_brasil",
+                $"Formados por ano para cada 100 empregos formais no Brasil ({f.Ano})", pressaoBrasil, "formados", fonte));
+        }
 
-        var pressao = PorCem(f.ConcluintesEstado, empregosEstado);
+        var pressao = PorCem(f.ConcluintesArea, empregosArea);
         int? pontos = null;
         if (pressao is null)
         {
-            indicadores.Add(Indicador.SemDado(codigo, nome, "formados", fonte, "Sem o número de empregos da área no estado."));
+            indicadores.Add(Indicador.SemDado(codigo, nome, "formados", fonte, $"Sem o número de empregos da área {area.Em}."));
         }
         else
         {
             var valor = pressao.Value;
-            var relativo = pressaoBrasil is > 0 ? valor / pressaoBrasil.Value : (decimal?)null;
-            pontos = relativo is null ? 0
-                : relativo >= regras.FormadosAcimaDoBrasil ? -1
-                : relativo <= regras.FormadosAbaixoDoBrasil ? 1
-                : 0;
-            var frase = $"Em {d.Municipio.Uf} se formam {Formatar.Numero(f.ConcluintesEstado)} pessoas por ano em {cursos}: " +
+            var frase = $"{Maiuscula(area.Em)} se formam {Formatar.Numero(f.ConcluintesArea)} pessoas por ano em {cursos}: " +
                         $"{Formatar.Decimal1(valor)} para cada 100 empregos formais da área";
-            frase += pressaoBrasil is null ? "." : pontos switch
+            if (d.EhBrasil)
             {
-                1 => $", menos que no Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): pouca concorrência de recém-formados.",
-                -1 => $", mais que no Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): muita concorrência de recém-formados pelas vagas.",
-                _ => $", parecido com o Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): concorrência na média do país.",
-            };
-            if (pressaoBrasil >= regras.FormadosMuitosNoBrasil)
+                // Sem com quem comparar: o número é mostrado, mas não pontua (e a frase diz isso,
+                // porque a IA local chamava qualquer número de "muita concorrência").
+                frase += ". Sem outro lugar para comparar, esse número não indica muita nem pouca concorrência.";
+            }
+            else
+            {
+                var relativo = pressaoBrasil is > 0 ? valor / pressaoBrasil.Value : (decimal?)null;
+                pontos = relativo is null ? 0
+                    : relativo >= regras.FormadosAcimaDoBrasil ? -1
+                    : relativo <= regras.FormadosAbaixoDoBrasil ? 1
+                    : 0;
+                frase += pressaoBrasil is null ? "." : pontos switch
+                {
+                    1 => $", menos que no Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): pouca concorrência de recém-formados.",
+                    -1 => $", mais que no Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): muita concorrência de recém-formados pelas vagas.",
+                    _ => $", parecido com o Brasil ({Formatar.Decimal1(pressaoBrasil.Value)}): concorrência na média do país.",
+                };
+            }
+            var formadosPor100NoBrasil = d.EhBrasil ? valor : pressaoBrasil;
+            if (formadosPor100NoBrasil >= regras.FormadosMuitosNoBrasil)
                 frase += " Mesmo no país, se forma muita gente para cada vaga com carteira: boa parte trabalha como autônoma.";
-            motivos.Add(frase);
+            // No Brasil o número não pontua: fica nos indicadores, mas não vira motivo (a IA local
+            // opinava sobre ele, ora "muita", ora "pouca" concorrência).
+            if (!d.EhBrasil) motivos.Add(frase);
             indicadores.Add(new Indicador(codigo, nome, valor, "formados", StatusDado.Ok, frase, $"{fonte}; {d.FonteRais}", pontos));
         }
 
-        // Onde estudar de graça.
-        var publicas = f.PublicasNaCidade;
-        indicadores.Add(Indicador.Informativo("cursos_publicos_cidade", $"Cursos públicos e gratuitos em {d.Municipio.Nome}",
-            publicas.Count, "cursos", fonte));
-        if (publicas.Count > 0)
-        {
-            var lista = string.Join("; ", publicas.Select(p => $"{p.Curso}, {p.Instituicao}{(p.Presencial ? "" : ", a distância")}"));
-            motivos.Add($"Dá para estudar de graça em {d.Municipio.Nome}: {lista}.");
-        }
-        else
-        {
-            motivos.Add(f.CidadesComPublicaNoEstado > 0
-                ? $"Não há curso público na área em {d.Municipio.Nome}; em {d.Municipio.Uf}, {f.CidadesComPublicaNoEstado} cidades têm."
-                : $"Não há curso público presencial na área em {d.Municipio.Uf}.");
-        }
-
+        indicadores.Add(d.Area.Nivel == NivelLocalidade.Municipio
+            ? Indicador.Informativo("cursos_publicos_cidade", $"Cursos públicos e gratuitos em {NomeDaCidade(d.Area)}",
+                f.PublicasNaCidade.Count, "cursos", fonte)
+            : Indicador.Informativo("cidades_com_curso_publico", $"Cidades com curso público e gratuito na área {area.Em}",
+                f.CidadesComPublica, "cidades", fonte));
+        motivos.Add(OndeEstudarDeGraca(d, f));
         return pontos;
     }
+
+    /// <summary>Onde estudar de graça (sem pontos: ajuda quem vai estudar, não muda o mercado).</summary>
+    private static string OndeEstudarDeGraca(DadosCarreira d, DadosFormacao f)
+    {
+        var area = d.AreaFormacao;
+        if (d.Area.Nivel == NivelLocalidade.Municipio)
+        {
+            var cidade = NomeDaCidade(d.Area);
+            var publicas = f.PublicasNaCidade;
+            if (publicas.Count > 0)
+            {
+                var lista = string.Join("; ", publicas.Select(p => $"{p.Curso}, {p.Instituicao}{(p.Presencial ? "" : ", a distância")}"));
+                return $"Dá para estudar de graça em {cidade}: {lista}.";
+            }
+            return f.CidadesComPublica > 0
+                ? $"Não há curso público na área em {cidade}; {area.Em}, {f.CidadesComPublica} cidades têm."
+                : $"Não há curso público presencial na área {area.Em}.";
+        }
+
+        if (f.CidadesComPublica == 0) return $"Não há curso público presencial na área {area.Em}.";
+        var exemplos = f.PrincipaisCidades.Count == 0 ? "" : $", como {JuntarComE(f.PrincipaisCidades.Take(3).ToList())}";
+        return $"Dá para estudar de graça em {Formatar.Numero(f.CidadesComPublica)} cidades {area.De}{exemplos}.";
+    }
+
+    /// <summary>"Picos (PI)" → "Picos".</summary>
+    private static string NomeDaCidade(Localidade cidade)
+    {
+        var parenteses = cidade.Nome.LastIndexOf(" (", StringComparison.Ordinal);
+        return parenteses > 0 ? cidade.Nome[..parenteses] : cidade.Nome;
+    }
+
+    private static string JuntarComE(IReadOnlyList<string> itens) =>
+        itens.Count <= 1 ? string.Join("", itens) : $"{string.Join(", ", itens.Take(itens.Count - 1))} e {itens[^1]}";
+
+    private static string Maiuscula(string texto) => texto.Length == 0 ? texto : char.ToUpper(texto[0]) + texto[1..];
 
     /// <summary>
     /// Um salto só distorce o resultado quando empurra a média do período para longe do ritmo

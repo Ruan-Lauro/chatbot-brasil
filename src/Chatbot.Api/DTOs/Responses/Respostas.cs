@@ -6,6 +6,12 @@ public sealed record MunicipioDto(string Codigo, string Nome, string Uf);
 
 public sealed record OcupacaoDto(string CboFamilia, string Nome);
 
+/// <summary>Onde a análise foi feita.</summary>
+/// <param name="Nivel">"municipio" | "estado" | "regiao" | "brasil".</param>
+/// <param name="Codigo">Código IBGE (7 dígitos para município, 2 para estado, 1 para região; vazio para o Brasil).</param>
+/// <param name="Nome">"Juiz de Fora (MG)", "PI", "Nordeste" ou "Brasil".</param>
+public sealed record LocalDto(string Nivel, string Codigo, string Nome);
+
 /// <summary>Resultado da busca de ocupação: a família CBO e o título que casou com o texto digitado.</summary>
 public sealed record OcupacaoBuscaDto(string CboFamilia, string Nome, string TituloEncontrado);
 
@@ -37,7 +43,9 @@ public sealed record EntendimentoDto(
     string? CboFamilia,
     string? Municipio,
     string? CodigoMunicipio,
-    int Anos);
+    int Anos,
+    string? Local = null,               // onde a análise foi feita: cidade, estado, região ou "Brasil"
+    string? NivelLocal = null);         // "municipio" | "estado" | "regiao" | "brasil"
 
 public sealed record ChatResponse(
     string Resposta,                    // texto em linguagem simples
@@ -53,7 +61,7 @@ public sealed record ChatResponse(
 
 public sealed record AnaliseCarreiraResponse(
     OcupacaoDto Ocupacao,
-    MunicipioDto Municipio,
+    LocalDto Local,
     bool DadosSuficientes,
     VereditoDto? Veredito,
     IReadOnlyList<IndicadorDto> Indicadores,

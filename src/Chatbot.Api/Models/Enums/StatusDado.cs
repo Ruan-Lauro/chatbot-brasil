@@ -16,4 +16,5 @@ public enum NivelLocalidade
     Municipio,
     Estado,
     Brasil,
+    Regiao,
 }

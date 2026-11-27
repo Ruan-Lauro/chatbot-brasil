@@ -27,7 +27,7 @@ public class AvaliadorCarreiraTests
         bool semIpca = false) => new(
         Enfermagem, JuizDeFora, Anos: 5,
         Local: local ?? Emprego(5000, 0.05, 3300, 0.06),
-        Estado: estado ?? Emprego(100000, 0.04, 3000, 0.05),
+        Superior: estado ?? Emprego(100000, 0.04, 3000, 0.05),
         Brasil: Emprego(1000000, 0.02, 3100, 0.05),
         TotalLocal: totalLocal ?? Emprego(150000, 0.02, 2700, 0.05),
         TotalBrasil: Emprego(60000000, 0.02, 3500, 0.05),
@@ -364,5 +364,100 @@ public class AvaliadorCarreiraTests
         Assert.Equal(StatusDado.SemDado, pressao.Status);
         Assert.Null(pressao.Pontos);
         Assert.Equal(Confianca.Media, avaliacao.Veredito!.Confianca);
+    }
+
+    // ---- Estado, região e Brasil (não só cidade) ----
+
+    private static readonly Localidade Piaui = Geografia.Estado("PI")!.Localidade;
+    private static readonly Localidade Nordeste = Geografia.Regiao("Nordeste")!.Localidade;
+
+    /// <summary>Pergunta sobre uma área maior: a série "local" é a da área e a de cima é o Brasil.</summary>
+    private static DadosCarreira NaArea(Localidade area, ResultadoFonte<DadosFormacao>? formacao = null)
+    {
+        var brasil = Emprego(1000000, 0.02, 3100, 0.05);
+        var ehBrasil = area.Nivel == NivelLocalidade.Brasil;
+        return new DadosCarreira(
+            Enfermeiros, area, Anos: 5,
+            Local: ehBrasil ? brasil : Emprego(30000, 0.05, 3300, 0.06),
+            Superior: ehBrasil ? null : brasil,
+            Brasil: brasil,
+            TotalLocal: ehBrasil ? Emprego(60000000, 0.02, 3500, 0.05) : Emprego(900000, 0.02, 2700, 0.05),
+            TotalBrasil: Emprego(60000000, 0.02, 3500, 0.05),
+            Ipca: Crescendo(6000, 0.045, "IPCA"),
+            FonteRais: "RAIS", FonteIpca: "IPCA", Formacao: formacao);
+    }
+
+    [Fact]
+    public void Estado_e_comparado_com_o_Brasil()
+    {
+        var avaliacao = _avaliador.Avaliar(NaArea(Piaui));
+
+        Assert.Equal(Confianca.Alta, avaliacao.Veredito!.Confianca);
+        Assert.Contains("em PI", Ind(avaliacao, "crescimento_anual_emprego").Interpretacao);
+        Assert.Contains("do estado", Ind(avaliacao, "salario_vs_media_cidade").Interpretacao);
+        Assert.StartsWith("O estado", Ind(avaliacao, "quociente_locacional").Interpretacao);
+    }
+
+    [Fact]
+    public void Regiao_usa_a_preposicao_certa()
+    {
+        var avaliacao = _avaliador.Avaliar(NaArea(Nordeste));
+
+        Assert.Contains("no Nordeste", Ind(avaliacao, "crescimento_anual_emprego").Interpretacao);
+        Assert.StartsWith("A região", Ind(avaliacao, "quociente_locacional").Interpretacao);
+    }
+
+    [Fact]
+    public void Brasil_nao_se_compara_com_ele_mesmo()
+    {
+        var avaliacao = _avaliador.Avaliar(NaArea(Localidade.Brasil));
+
+        Assert.True(avaliacao.DadosSuficientes);
+        Assert.DoesNotContain(avaliacao.Indicadores, i => i.Codigo == "quociente_locacional");
+        Assert.DoesNotContain(avaliacao.Indicadores, i => i.Codigo == "crescimento_anual_emprego_brasil");
+        var tendencia = Ind(avaliacao, "crescimento_anual_emprego").Interpretacao!;
+        Assert.Contains("no Brasil", tendencia);
+        Assert.DoesNotContain("média do Brasil", tendencia);
+        Assert.Equal(Confianca.Alta, avaliacao.Veredito!.Confianca); // os 3 indicadores que se aplicam
+    }
+
+    [Fact]
+    public void Formacao_no_estado_lista_cidades_para_estudar_de_graca()
+    {
+        var formacao = ResultadoFonte<DadosFormacao>.Sucesso(
+            new DadosFormacao(2024, ["Enfermagem"], 1200, 50000, [], 12, ["Teresina", "Picos", "Parnaíba", "Floriano"]),
+            "INEP", DateTimeOffset.UnixEpoch);
+
+        var avaliacao = _avaliador.Avaliar(NaArea(Piaui, formacao));
+
+        Assert.NotNull(Ind(avaliacao, "formados_por_100_empregos").Pontos);
+        Assert.Contains(avaliacao.Veredito!.Motivos, m => m.Contains("12 cidades de PI, como Teresina, Picos e Parnaíba"));
+        Assert.Equal(12, Ind(avaliacao, "cidades_com_curso_publico").Valor);
+    }
+
+    [Fact]
+    public void Formacao_no_Brasil_e_informativa_sem_pontos()
+    {
+        var formacao = ResultadoFonte<DadosFormacao>.Sucesso(
+            new DadosFormacao(2024, ["Enfermagem"], 50000, 50000, [], 500, ["São Paulo"]), "INEP", DateTimeOffset.UnixEpoch);
+
+        var avaliacao = _avaliador.Avaliar(NaArea(Localidade.Brasil, formacao));
+
+        var pressao = Ind(avaliacao, "formados_por_100_empregos");
+        Assert.Null(pressao.Pontos);
+        Assert.StartsWith("No Brasil se formam", pressao.Interpretacao);
+        Assert.Contains("não indica muita nem pouca concorrência", pressao.Interpretacao);
+        Assert.Equal(Confianca.Alta, avaliacao.Veredito!.Confianca);
+    }
+
+    [Fact]
+    public void Estado_com_poucos_empregos_usa_a_tendencia_do_Brasil()
+    {
+        var dados = NaArea(Piaui) with { Local = Emprego(10, 0.10, 3000, 0.05) }; // 16 empregos em 2025
+
+        var avaliacao = _avaliador.Avaliar(dados);
+
+        Assert.Contains("no Brasil", Ind(avaliacao, "crescimento_anual_emprego").Nome);
+        Assert.Contains(avaliacao.Avisos, a => a.Contains("tendência considerada é a do Brasil"));
     }
 }

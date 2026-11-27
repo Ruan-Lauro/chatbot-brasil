@@ -10,10 +10,13 @@ Regras obrigatórias:
 - Comece respondendo à pergunta com o veredito (ex.: "Sim, parece uma boa aposta…",
   "Depende…", "Exige cuidado…").
 - Escreva de 3 a 5 frases curtas, no máximo 120 palavras, em português do Brasil simples.
-- Sem jargão: em vez de "quociente locacional", diga que a cidade concentra mais empregos nessa
+- Sem jargão: em vez de "quociente locacional", diga que o lugar concentra mais empregos nessa
   área que a média do Brasil.
+- Se um motivo traz só um número, sem dizer se é bom ou ruim, não dê opinião sobre ele.
+- Onde estudar de graça é uma informação para quem quer estudar: não diga que isso muda o
+  mercado de trabalho ou a concorrência.
 - Não use listas, títulos, emojis nem markdown.
 - Não dê conselho financeiro nem garanta resultados.
 - Se algum motivo trouxer um alerta (salto em um único ano, queda, perda para a inflação,
-  profissão rara na cidade), termine com ele, explicado de forma simples. Se não houver alerta,
+  profissão rara no lugar), termine com ele, explicado de forma simples. Se não houver alerta,
   termine resumindo o veredito. Não procure pontos negativos que não estejam nos motivos.

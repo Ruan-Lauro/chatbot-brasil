@@ -32,12 +32,13 @@ public sealed class DataVivaClient(HttpClient http, TimeProvider relogio, ILogge
 
     /// <summary>
     /// Parâmetros de localidade do DataViva: município com 6 dígitos, estado com o código
-    /// IBGE da UF e Brasil como "regiao" sem localidade (a resposta traz as 5 regiões, que somamos).
+    /// IBGE da UF, região com o código IBGE (1 a 5) e Brasil como "regiao" sem localidade (a resposta traz as 5 regiões, que somamos).
     /// </summary>
     private static string Recorte(Localidade local) => local.Nivel switch
     {
         NivelLocalidade.Municipio => $"nivel=municipio&loc={local.Codigo[..6]}",
         NivelLocalidade.Estado => $"nivel=estado&loc={local.Codigo}",
+        NivelLocalidade.Regiao => $"nivel=regiao&loc={local.Codigo}",
         _ => "nivel=regiao",
     };
 

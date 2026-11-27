@@ -1,5 +1,6 @@
 using Chatbot.Api.Integrations;
 using Chatbot.Api.Models;
+using Chatbot.Api.Models.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Chatbot.Api.Data;
@@ -15,7 +16,7 @@ public sealed class FonteEducacaoBanco(AppDbContext db, TimeProvider relogio) : 
     public static string NomeFonte(int ano) => $"Censo da Educação Superior {ano} (INEP)";
 
     public async Task<ResultadoFonte<DadosFormacao>?> ObterFormacaoAsync(
-        string cboFamilia, Municipio municipio, CancellationToken ct = default)
+        string cboFamilia, Localidade area, CancellationToken ct = default)
     {
         if (!CursosDaOcupacao.TemCursoSuperior(cboFamilia)) return null;
 
@@ -31,6 +32,7 @@ public sealed class FonteEducacaoBanco(AppDbContext db, TimeProvider relogio) : 
 
         var ano = anos.Max();
         var fonte = NomeFonte(ano);
+        var ufs = EstadosDaArea(area); // null = Brasil inteiro
 
         // A tabela tem poucos milhares de linhas por ano: o filtro pelo de-para é feito em memória.
         var formados = (await db.FormadosCursos.AsNoTracking().Where(f => f.Ano == ano).ToListAsync(ct))
@@ -48,29 +50,64 @@ public sealed class FonteEducacaoBanco(AppDbContext db, TimeProvider relogio) : 
             .Select(g => g.Key)
             .ToList();
 
-        var publicosEstado = (await db.CursosPublicos.AsNoTracking()
-                .Where(c => c.Ano == ano && c.Uf == municipio.Uf)
-                .ToListAsync(ct))
+        var consulta = db.CursosPublicos.AsNoTracking().Where(c => c.Ano == ano);
+        if (ufs is not null) consulta = consulta.Where(c => ufs.Contains(c.Uf));
+        var publicos = (await consulta.ToListAsync(ct))
             .Where(c => CursosDaOcupacao.Pertence(cboFamilia, c.Cine))
             .ToList();
 
-        var naCidade = publicosEstado
-            .Where(c => c.CodigoMunicipio == municipio.CodigoIbge)
-            .OrderByDescending(c => c.Presencial)
-            .ThenByDescending(c => c.Concluintes)
-            .DistinctBy(c => (c.Instituicao, c.Presencial))
-            .Take(MaximoCursosListados)
-            .Select(c => new OfertaPublica(c.Instituicao, c.NomeCurso, municipio.Nome, c.Presencial))
-            .ToList();
+        IReadOnlyList<OfertaPublica> naCidade = [];
+        if (area.Nivel == NivelLocalidade.Municipio)
+        {
+            var nomeCidade = NomeDaCidade(area);
+            naCidade = publicos
+                .Where(c => c.CodigoMunicipio == area.Codigo)
+                .OrderByDescending(c => c.Presencial)
+                .ThenByDescending(c => c.Concluintes)
+                .DistinctBy(c => (c.Instituicao, c.Presencial))
+                .Take(MaximoCursosListados)
+                .Select(c => new OfertaPublica(c.Instituicao, c.NomeCurso, nomeCidade, c.Presencial))
+                .ToList();
+        }
 
-        var cidadesNoEstado = publicosEstado.Where(c => c.Presencial).Select(c => c.CodigoMunicipio).Distinct().Count();
+        var presenciais = publicos.Where(c => c.Presencial).ToList();
+        var codigosPrincipais = presenciais
+            .GroupBy(c => c.CodigoMunicipio)
+            .OrderByDescending(g => g.Sum(c => c.Concluintes))
+            .Take(MaximoCursosListados)
+            .Select(g => g.Key)
+            .ToList();
+        var nomes = await db.Municipios.AsNoTracking()
+            .Where(m => codigosPrincipais.Contains(m.CodigoIbge))
+            .ToDictionaryAsync(m => m.CodigoIbge, m => m.Nome, ct);
+        var principais = codigosPrincipais.Where(nomes.ContainsKey).Select(c => nomes[c]).ToList();
 
         return ResultadoFonte<DadosFormacao>.Sucesso(new DadosFormacao(
             ano,
             cursos,
-            formados.Where(f => f.Uf == municipio.Uf).Sum(f => f.Concluintes),
+            formados.Where(f => ufs is null || ufs.Contains(f.Uf)).Sum(f => f.Concluintes),
             formados.Sum(f => f.Concluintes),
             naCidade,
-            cidadesNoEstado), fonte, agora);
+            presenciais.Select(c => c.CodigoMunicipio).Distinct().Count(),
+            principais), fonte, agora);
+    }
+
+    /// <summary>
+    /// Siglas dos estados onde contar os formados: o estado da cidade, o próprio estado,
+    /// os estados da região, ou null para o Brasil inteiro.
+    /// </summary>
+    private static List<string>? EstadosDaArea(Localidade area) => area.Nivel switch
+    {
+        NivelLocalidade.Municipio => Geografia.EstadoDoMunicipio(area.Codigo) is { } e ? [e.Sigla] : [],
+        NivelLocalidade.Estado => Geografia.Estado(area.Codigo) is { } e ? [e.Sigla] : [],
+        NivelLocalidade.Regiao => Geografia.EstadosDaRegiao(area.Codigo).Select(e => e.Sigla).ToList(),
+        _ => null,
+    };
+
+    /// <summary>"Picos (PI)" → "Picos".</summary>
+    private static string NomeDaCidade(Localidade cidade)
+    {
+        var parenteses = cidade.Nome.LastIndexOf(" (", StringComparison.Ordinal);
+        return parenteses > 0 ? cidade.Nome[..parenteses] : cidade.Nome;
     }
 }

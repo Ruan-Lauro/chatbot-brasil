@@ -57,13 +57,14 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
     {
         var v = a.Veredito!;
         var sb = new StringBuilder();
-        sb.AppendLine($"Profissão: {a.Ocupacao.Nome}. Cidade: {a.Municipio.Nome} ({a.Municipio.Uf}).");
+        sb.AppendLine($"Profissão: {a.Ocupacao.Nome}. {DescreverLocal(a.Local)}.");
         sb.AppendLine($"Veredito: {v.Rotulo} ({v.Nivel}), confiança {v.Confianca}.");
         sb.AppendLine("Motivos:");
         foreach (var motivo in v.Motivos) sb.AppendLine($"- {motivo}");
 
         var informativos = a.Indicadores
             .Where(i => i.Pontos is null && i.Status == "ok" && i.Valor is not null && !ForaDosFatos.Contains(i.Codigo))
+            .Where(i => !(i.Codigo == "formados_por_100_empregos" && i.Pontos is null)) // sem comparação: a IA opinava
             .ToList();
         if (informativos.Count > 0)
         {
@@ -78,7 +79,7 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
     public static string TextoPadrao(AnaliseCarreiraResponse a)
     {
         var v = a.Veredito!;
-        return $"Veredito para {a.Ocupacao.Nome.ToLowerInvariant()} em {a.Municipio.Nome} ({a.Municipio.Uf}): " +
+        return $"Veredito para {a.Ocupacao.Nome.ToLowerInvariant()} {Em(a.Local)}: " +
                $"{v.Rotulo}, com confiança {v.Confianca}. " + string.Join(" ", v.Motivos);
     }
 
@@ -90,4 +91,15 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
         "pessoas" => $"{Formatar.Numero(i.Valor!.Value)} pessoas",
         _ => Formatar.Decimal1(i.Valor!.Value),
     };
+
+    /// <summary>"Cidade: Picos (PI)", "Estado: PI", "Região: Nordeste", "Local: Brasil inteiro".</summary>
+    private static string DescreverLocal(LocalDto l) => l.Nivel switch
+    {
+        "municipio" => $"Cidade: {l.Nome}",
+        "estado" => $"Estado: {l.Nome} (o estado inteiro)",
+        "regiao" => $"Região: {l.Nome} (a região inteira)",
+        _ => "Local: Brasil inteiro",
+    };
+
+    private static string Em(LocalDto l) => l.Nivel is "regiao" or "brasil" ? $"no {l.Nome}" : $"em {l.Nome}";
 }

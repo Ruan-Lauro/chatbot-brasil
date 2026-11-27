@@ -4,6 +4,7 @@ using Chatbot.Api.Data;
 using Chatbot.Api.DTOs.Requests;
 using Chatbot.Api.DTOs.Responses;
 using Chatbot.Api.Models;
+using Chatbot.Api.Models.Enums;
 using Chatbot.Api.Services;
 using Microsoft.Extensions.Options;
 
@@ -27,16 +28,21 @@ public sealed class AgenteChat(
 {
     private readonly int _maxTokensResposta = opcoes?.Value.MaxTokensResposta ?? new IaOptions().MaxTokensResposta;
 
-    public const string ModeloPergunta = "Vale a pena ser [profissão] em [cidade]? (opcional: nos últimos [N] anos)";
+    public const string ModeloPergunta =
+        "Vale a pena ser [profissão] em [cidade, estado ou região]? (opcional: nos últimos [N] anos)";
+
+    public const string AvisoBrasilInteiro =
+        "A pergunta não cita cidade, estado ou região, então a análise é do Brasil inteiro. Para ver um lugar, é só dizer qual.";
 
     public const string AvisoEducativo =
         "Análise educativa com dados públicos; não é recomendação profissional, financeira ou de investimento.";
 
     private static readonly string[] OQueSeiFazer =
     [
-        "Se o emprego de uma profissão está crescendo ou diminuindo numa cidade",
-        "Se o salário está acima da média da cidade e da inflação",
-        "Se a cidade é forte na profissão em comparação com o Brasil",
+        "Se o emprego de uma profissão está crescendo ou diminuindo numa cidade, estado, região ou no Brasil",
+        "Se o salário está acima da média do lugar e da inflação",
+        "Se o lugar é forte na profissão em comparação com o Brasil",
+        "Quantas pessoas se formam na área e onde dá para estudar de graça",
     ];
 
     public async Task<ResultadoServico<ChatResponse>> ResponderAsync(ChatRequest pedido, CancellationToken ct = default)
@@ -77,25 +83,19 @@ public sealed class AgenteChat(
                 "A pergunta não cita uma profissão.", Entendimento(intencao)));
         }
 
-        if (intencao.Municipio is null)
-        {
-            return Ok(SemDados(
-                "Em qual cidade? A análise compara a profissão na cidade com o estado e com o Brasil.",
-                "A pergunta não cita uma cidade.", Entendimento(intencao)));
-        }
-
-        var (municipio, ambiguos) = await ResolverMunicipioAsync(intencao.Municipio, intencao.Uf, pedido.Pergunta, ct);
-        if (ambiguos.Count > 1)
+        // Onde: cidade, estado, região ou o Brasil inteiro (quando a pergunta não cita lugar).
+        var lugar = await ResolverLugarAsync(intencao, pedido.Pergunta, ct);
+        if (lugar.Ambiguos.Count > 1)
         {
             return Ok(new ChatResponse(
                 $"Existem várias cidades chamadas {intencao.Municipio}. De qual estado você está falando?",
                 false, Entendimento(intencao), null, [], [], [AvisoEducativo],
                 new SugestaoDto("Cidade com o mesmo nome em mais de um estado.",
-                    ambiguos.Select(m => m.NomeCompleto).ToList(), ModeloPergunta),
+                    lugar.Ambiguos.Select(m => m.NomeCompleto).ToList(), ModeloPergunta),
                 false, null));
         }
 
-        if (municipio is null)
+        if (lugar.Area is null)
         {
             var uf = intencao.Uf is null ? "" : $" ({intencao.Uf})";
             return Ok(SemDados(
@@ -103,6 +103,8 @@ public sealed class AgenteChat(
                 "Cidade não encontrada.", Entendimento(intencao)));
         }
 
+        var area = lugar.Area;
+        var municipio = lugar.Municipio;
         var ocupacao = await ResolverOcupacaoAsync(intencao.Ocupacoes, pedido.Pergunta, ct)
                        ?? await ResolverPelasPalavrasDaPerguntaAsync(pedido.Pergunta, municipio, ct);
         if (ocupacao is null)
@@ -111,14 +113,14 @@ public sealed class AgenteChat(
             return Ok(SemDados(
                 $"Não encontrei a profissão \"{tentativas}\" no catálogo oficial de ocupações (CBO). " +
                 "Tente um nome mais formal, como aparece na carteira de trabalho.",
-                "Profissão não encontrada.", Entendimento(intencao, municipio: municipio)));
+                "Profissão não encontrada.", Entendimento(intencao, municipio: municipio, area: area)));
         }
 
-        var entendimento = Entendimento(intencao, ocupacao, municipio);
+        var entendimento = Entendimento(intencao, ocupacao, municipio, area);
+        var avisosDoLugar = area.Nivel == NivelLocalidade.Brasil && !lugar.CitouLugar ? new[] { AvisoBrasilInteiro } : [];
 
         // 3. Analisar (mesma lógica do GET /analise)
-        var resultado = await analise.ObterAsync(
-            ocupacao.CboFamilia, new EmpregoQuery { Municipio = municipio.CodigoIbge, Anos = intencao.Anos }, ct);
+        var resultado = await analise.ObterAsync(ocupacao.CboFamilia, Consulta(area, intencao.Anos), ct);
 
         if (resultado.Status == StatusServico.Indisponivel)
             return ResultadoServico<ChatResponse>.Indisponivel(resultado.Mensagem!);
@@ -131,19 +133,83 @@ public sealed class AgenteChat(
             var sugestao = dados.Sugestao!;
             return Ok(new ChatResponse(
                 $"{sugestao.Motivo} O que consigo mostrar: {string.Join("; ", sugestao.DadosDisponiveis).ToLowerInvariant()}.",
-                false, entendimento, null, [], dados.Fontes, [.. dados.Avisos, AvisoEducativo], sugestao, false, null));
+                false, entendimento, null, [], dados.Fontes, [.. dados.Avisos, .. avisosDoLugar, AvisoEducativo], sugestao, false, null));
         }
 
         // 4. Redigir e conferir
         var texto = await redator.RedigirAsync(pedido.Pergunta, dados, _maxTokensResposta, ct);
         var resposta = dados.Veredito.Confianca == "baixa"
-            ? $"{texto.Texto} Atenção: a confiança desta análise é baixa (poucos dados na cidade), então use-a com cautela."
+            ? $"{texto.Texto} Atenção: a confiança desta análise é baixa (poucos dados nesse lugar), então use-a com cautela."
             : texto.Texto;
 
         return Ok(new ChatResponse(
             resposta, true, entendimento, dados.Veredito, dados.Indicadores, dados.Fontes,
-            [.. dados.Avisos, AvisoEducativo], null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null));
+            [.. dados.Avisos, .. avisosDoLugar, AvisoEducativo], null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null));
     }
+
+    /// <summary>Resultado da escolha do lugar. <c>Area</c> nula = a cidade citada não foi encontrada.</summary>
+    private sealed record LugarResolvido(Localidade? Area, Municipio? Municipio, IReadOnlyList<Municipio> Ambiguos, bool CitouLugar);
+
+    /// <summary>
+    /// Decide onde analisar, sem confiar cegamente na IA: o que está escrito na pergunta vale mais
+    /// que o palpite dela. Ordem: cidade → estado → região → Brasil inteiro.
+    /// </summary>
+    private async Task<LugarResolvido> ResolverLugarAsync(IntencaoExtraida intencao, string pergunta, CancellationToken ct)
+    {
+        var normalizada = TextoBusca.Normalizar(pergunta);
+
+        if (intencao.Municipio is { } nome)
+        {
+            // A IA às vezes põe o estado no campo da cidade ("Piauí"), ou a pessoa fala do "estado de São Paulo".
+            if (Geografia.Estado(nome) is { } estadoNoCampo && FalaDoEstado(estadoNoCampo, normalizada))
+                return new(estadoNoCampo.Localidade, null, [], true);
+
+            var (municipio, ambiguos) = await ResolverMunicipioAsync(nome, intencao.Uf, pergunta, ct);
+            return new(municipio is null ? null : Localidade.DoMunicipio(municipio), municipio, ambiguos, true);
+        }
+
+        var estado = Geografia.EstadoNaPergunta(pergunta)
+                     ?? (Geografia.Estado(intencao.Uf) is { } daIa && CitaOEstado(daIa, normalizada) ? daIa : null);
+        if (estado is not null) return new(estado.Localidade, null, [], true);
+
+        var regiao = Geografia.RegiaoNaPergunta(pergunta)
+                     ?? (Geografia.Regiao(intencao.Regiao) is { } r && normalizada.Replace('-', ' ').Contains(
+                         TextoBusca.Normalizar(r.Nome).Replace('-', ' ')) ? r : null);
+        if (regiao is not null) return new(regiao.Localidade, null, [], true);
+
+        return new(Localidade.Brasil, null, [], false);
+    }
+
+    /// <summary>
+    /// "Piauí" no campo da cidade é o estado. Para São Paulo e Rio de Janeiro (nomes de capitais)
+    /// só é o estado se a pessoa escreveu "estado"; nos outros, só não é se escreveu "cidade de".
+    /// </summary>
+    private static bool FalaDoEstado(Estado estado, string perguntaNormalizada)
+    {
+        var nome = Regex.Escape(TextoBusca.Normalizar(estado.Nome));
+        return Geografia.NomeIgualAoDaCapital(estado)
+            ? Regex.IsMatch(perguntaNormalizada, $@"\bestado (de|do|da) {nome}\b")
+            : !Regex.IsMatch(perguntaNormalizada, $@"\bcidade (de|do|da) {nome}\b");
+    }
+
+    /// <summary>
+    /// A UF dada pela IA só vale se a pergunta citar o estado: pela sigla, pelo nome ou pela
+    /// primeira palavra do nome ("Minas" → MG). Senão é palpite e a análise vai para o Brasil.
+    /// </summary>
+    private static bool CitaOEstado(Estado estado, string perguntaNormalizada)
+    {
+        var primeira = TextoBusca.Normalizar(estado.Nome).Split(' ')[0];
+        return Regex.IsMatch(perguntaNormalizada, $@"\b({Regex.Escape(estado.Sigla.ToLowerInvariant())}|{Regex.Escape(primeira)})\b")
+               && (primeira.Length >= 4 || perguntaNormalizada.Contains(TextoBusca.Normalizar(estado.Nome)));
+    }
+
+    private static AnaliseQuery Consulta(Localidade area, int anos) => area.Nivel switch
+    {
+        NivelLocalidade.Municipio => new AnaliseQuery { Municipio = area.Codigo, Anos = anos },
+        NivelLocalidade.Estado => new AnaliseQuery { Uf = Geografia.Estado(area.Codigo)!.Sigla, Anos = anos },
+        NivelLocalidade.Regiao => new AnaliseQuery { Regiao = area.Codigo, Anos = anos },
+        _ => new AnaliseQuery { Anos = anos },
+    };
 
     /// <summary>
     /// Escolhe o município. A UF só é obrigatória quando a pessoa a escreveu na pergunta;
@@ -200,9 +266,10 @@ public sealed class AgenteChat(
     /// pergunta (ex.: "telemarketing" → "Operador de telemarketing"), ignorando o nome da cidade
     /// e palavras comuns de pergunta.
     /// </summary>
-    private async Task<Ocupacao?> ResolverPelasPalavrasDaPerguntaAsync(string pergunta, Municipio municipio, CancellationToken ct)
+    private async Task<Ocupacao?> ResolverPelasPalavrasDaPerguntaAsync(string pergunta, Municipio? municipio, CancellationToken ct)
     {
-        var palavrasCidade = TextoBusca.Termos(municipio.Nome).ToHashSet();
+        var palavrasCidade = municipio is null ? [] : TextoBusca.Termos(municipio.Nome).ToHashSet();
+        palavrasCidade.UnionWith(PalavrasDeLugar);
         var palavras = Regex.Split(TextoBusca.Normalizar(pergunta), @"[^a-z0-9]+")
             .Where(p => p.Length >= 5 && !PalavrasDaPergunta.Contains(p) && !palavrasCidade.Contains(p))
             .Distinct();
@@ -216,13 +283,22 @@ public sealed class AgenteChat(
         return null;
     }
 
-    private static EntendimentoDto Entendimento(IntencaoExtraida i, Ocupacao? ocupacao = null, Municipio? municipio = null) => new(
+    /// <summary>Nomes de estados e regiões nunca são nome de profissão.</summary>
+    private static readonly HashSet<string> PalavrasDeLugar =
+        Geografia.Estados.SelectMany(e => TextoBusca.Termos(e.Nome))
+            .Concat(Geografia.Regioes.SelectMany(r => TextoBusca.Termos(r.Nome.Replace('-', ' '))))
+            .ToHashSet();
+
+    private static EntendimentoDto Entendimento(
+        IntencaoExtraida i, Ocupacao? ocupacao = null, Municipio? municipio = null, Localidade? area = null) => new(
         i.Tipo switch { TipoIntencao.Carreira => "carreira", TipoIntencao.Negocio => "negocio", _ => "fora_do_escopo" },
         ocupacao?.Nome ?? i.Ocupacoes.FirstOrDefault(),
         ocupacao?.CboFamilia,
         municipio?.NomeCompleto ?? i.Municipio,
         municipio?.CodigoIbge,
-        i.Anos);
+        i.Anos,
+        area?.Nome,
+        area is null ? null : Mapeamento.NivelTexto(area.Nivel));
 
     private static ChatResponse SemDados(string resposta, string motivo, EntendimentoDto? entendimento) => new(
         resposta, false, entendimento, null, [], [], [AvisoEducativo],
