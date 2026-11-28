@@ -17,7 +17,7 @@ namespace Chatbot.Api.Agent;
 /// 3. IA redige → 4. código confere os números e cola os avisos.
 /// Respostas de "não sei" são montadas pelo código, sem gastar outra chamada de IA.
 /// </summary>
-public sealed class AgenteChat(
+public sealed partial class AgenteChat(
     ExtratorIntencao extrator,
     RedatorResposta redator,
     IRepositorioReferencia repositorio,
@@ -57,7 +57,7 @@ public sealed class AgenteChat(
         IntencaoExtraida? intencao;
         try
         {
-            intencao = await extrator.ExtrairAsync(pedido.Pergunta, ct);
+            intencao = await extrator.ExtrairAsync(pedido.Pergunta, ct, pedido.Contexto?.Descrever());
         }
         catch (TetoDeGastoAtingidoException ex)
         {
@@ -83,19 +83,23 @@ public sealed class AgenteChat(
                     "Eu analiso o mercado de trabalho brasileiro com dados públicos. Essa pergunta está fora do que consigo responder.",
                     "Pergunta fora do tema mercado de trabalho.", Entendimento(intencao)));
             case TipoIntencao.Negocio:
-                return await ResponderNegocioAsync(intencao, pedido.Pergunta, ct);
+                return await ResponderNegocioAsync(intencao, pedido.Pergunta, ct, pedido.Contexto);
         }
 
-        // 2. Transformar nomes em códigos
-        if (intencao.Ocupacoes.Count == 0)
+        // 2. Transformar nomes em códigos. Sem profissão na pergunta, vale a da conversa ("e em Teresina?").
+        var contexto = pedido.Contexto;
+        var ocupacaoDoContexto = intencao.Ocupacoes.Count == 0 && contexto?.CboFamilia is { } cboContexto
+            ? await repositorio.ObterOcupacaoAsync(cboContexto, ct)
+            : null;
+        if (intencao.Ocupacoes.Count == 0 && ocupacaoDoContexto is null)
         {
             return Ok(SemDados(
                 $"Qual profissão você quer avaliar{(intencao.Municipio is null ? "" : $" em {intencao.Municipio}")}?",
                 "A pergunta não cita uma profissão.", Entendimento(intencao)));
         }
 
-        // Onde: cidade, estado, região ou o Brasil inteiro (quando a pergunta não cita lugar).
-        var lugar = await ResolverLugarAsync(intencao, pedido.Pergunta, ct);
+        // Onde: cidade, estado, região, o lugar da conversa ou o Brasil inteiro (quando nada disso).
+        var lugar = await ResolverLugarAsync(intencao, pedido.Pergunta, ct, contexto);
         if (lugar.Ambiguos.Count > 1)
         {
             return Ok(new ChatResponse(
@@ -116,7 +120,8 @@ public sealed class AgenteChat(
 
         var area = lugar.Area;
         var municipio = lugar.Municipio;
-        var ocupacao = await ResolverOcupacaoAsync(intencao.Ocupacoes, pedido.Pergunta, ct)
+        var ocupacao = ocupacaoDoContexto
+                       ?? await ResolverOcupacaoAsync(intencao.Ocupacoes, pedido.Pergunta, ct)
                        ?? await ResolverPelasPalavrasDaPerguntaAsync(pedido.Pergunta, municipio, ct);
         if (ocupacao is null)
         {
@@ -168,7 +173,7 @@ public sealed class AgenteChat(
     /// carreira, com o avaliador de setor. Com CNPJ, o lugar e o setor vêm do cadastro da empresa.
     /// </summary>
     private async Task<ResultadoServico<ChatResponse>> ResponderNegocioAsync(
-        IntencaoExtraida intencao, string pergunta, CancellationToken ct)
+        IntencaoExtraida intencao, string pergunta, CancellationToken ct, ContextoConversa? contexto = null)
     {
         if (analiseSetor is null || analiseEmpresa is null)
             return Ok(SemDadosNegocio("A análise de negócios não está disponível neste servidor.", "Análise de negócio desligada.",
@@ -186,7 +191,11 @@ public sealed class AgenteChat(
             return await RedigirNegocioAsync(pergunta, intencao, e.Mercado, e.Empresa, e.Avisos, [], ct);
         }
 
-        var setor = await ResolverSetorAsync(intencao.Setor, pergunta, ct);
+        // Sem negócio na pergunta, vale o da conversa ("e em Teresina?").
+        var setor = await ResolverSetorAsync(intencao.Setor, pergunta, ct)
+                    ?? (intencao.Setor is null && contexto?.CnaeClasse is { } cnaeContexto
+                        ? await repositorio.ObterSetorAsync(cnaeContexto, ct)
+                        : null);
         if (setor is null)
         {
             return Ok(intencao.Setor is null
@@ -196,7 +205,7 @@ public sealed class AgenteChat(
                     "Tente descrever o ramo de outro jeito.", "Tipo de negócio não encontrado.", Entendimento(intencao)));
         }
 
-        var lugar = await ResolverLugarAsync(intencao, pergunta, ct);
+        var lugar = await ResolverLugarAsync(intencao, pergunta, ct, contexto);
         if (lugar.Ambiguos.Count > 1)
         {
             return Ok(new ChatResponse(
@@ -230,7 +239,7 @@ public sealed class AgenteChat(
         var setor = new Setor(dados.Setor.CnaeClasse, dados.Setor.Nome, dados.Setor.Secao);
         var entendimento = Entendimento(intencao, municipio: municipio, setor: setor) with
         {
-            Local = dados.Local.Nome, NivelLocal = dados.Local.Nivel,
+            Local = dados.Local.Nome, NivelLocal = dados.Local.Nivel, CodigoLocal = dados.Local.Codigo,
         };
         // O aviso de investimento do setor já diz que é análise educativa: não repetir o genérico.
         var avisos = new List<string>([.. avisosEmpresa, .. dados.Avisos, .. avisosDoLugar]);
@@ -281,11 +290,23 @@ public sealed class AgenteChat(
     /// Decide onde analisar, sem confiar cegamente na IA: o que está escrito na pergunta vale mais
     /// que o palpite dela. Ordem: cidade → estado → região → Brasil inteiro.
     /// </summary>
-    private async Task<LugarResolvido> ResolverLugarAsync(IntencaoExtraida intencao, string pergunta, CancellationToken ct)
+    private async Task<LugarResolvido> ResolverLugarAsync(
+        IntencaoExtraida intencao, string pergunta, CancellationToken ct, ContextoConversa? contexto = null)
     {
         var normalizada = TextoBusca.Normalizar(pergunta);
 
-        if (intencao.Municipio is { } nome)
+        // Na continuação, a IA recebe o contexto e às vezes copia a cidade dele: a cidade só vale
+        // se estiver escrita na pergunta nova, e "Brasil" escrito na pergunta vale mais que ela.
+        var municipioDaIa = intencao.Municipio;
+        if (contexto is not null)
+        {
+            if (municipioDaIa is not null && !normalizada.Contains(TextoBusca.Normalizar(municipioDaIa).Split(' ')[0]))
+                municipioDaIa = null;
+            if (municipioDaIa is null && RegexBrasil().IsMatch(normalizada))
+                return new(Localidade.Brasil, null, [], true);
+        }
+
+        if (municipioDaIa is { } nome)
         {
             // A IA às vezes põe o estado no campo da cidade ("Piauí"), ou a pessoa fala do "estado de São Paulo".
             if (Geografia.Estado(nome) is { } estadoNoCampo && FalaDoEstado(estadoNoCampo, normalizada))
@@ -304,8 +325,32 @@ public sealed class AgenteChat(
                          TextoBusca.Normalizar(r.Nome).Replace('-', ' ')) ? r : null);
         if (regiao is not null) return new(regiao.Localidade, null, [], true);
 
+        // A pergunta não cita lugar: vale o da conversa ("e técnico de enfermagem?", "abrir uma farmácia aqui").
+        if (await LugarDoContextoAsync(contexto, ct) is { } doContexto) return doContexto;
+
         return new(Localidade.Brasil, null, [], false);
     }
+
+    private async Task<LugarResolvido?> LugarDoContextoAsync(ContextoConversa? contexto, CancellationToken ct)
+    {
+        if (contexto?.NivelLocal is not { } nivel) return null;
+        var codigo = contexto.CodigoLocal ?? "";
+        switch (nivel)
+        {
+            case "municipio":
+                var municipio = await repositorio.ObterMunicipioAsync(codigo, ct);
+                return municipio is null ? null : new(Localidade.DoMunicipio(municipio), municipio, [], true);
+            case "estado":
+                return Geografia.Estado(codigo) is { } estado ? new(estado.Localidade, null, [], true) : null;
+            case "regiao":
+                return Geografia.Regiao(codigo) is { } regiao ? new(regiao.Localidade, null, [], true) : null;
+            default:
+                return new(Localidade.Brasil, null, [], true);
+        }
+    }
+
+    [GeneratedRegex(@"\bbrasil\b")]
+    private static partial Regex RegexBrasil();
 
     /// <summary>
     /// "Piauí" no campo da cidade é o estado. Para São Paulo e Rio de Janeiro (nomes de capitais)
@@ -435,7 +480,8 @@ public sealed class AgenteChat(
         area?.Nome,
         area is null ? null : Mapeamento.NivelTexto(area.Nivel),
         setor?.Nome ?? (i.Tipo == TipoIntencao.Negocio ? i.Setor : null),
-        setor?.CnaeClasse);
+        setor?.CnaeClasse,
+        area?.Codigo);
 
     private static ChatResponse SemDados(string resposta, string motivo, EntendimentoDto? entendimento) => new(
         resposta, false, entendimento, null, [], [], [AvisoEducativo],

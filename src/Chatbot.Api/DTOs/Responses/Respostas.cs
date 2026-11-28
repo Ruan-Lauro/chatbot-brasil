@@ -47,7 +47,8 @@ public sealed record EntendimentoDto(
     string? Local = null,               // onde a análise foi feita: cidade, estado, região ou "Brasil"
     string? NivelLocal = null,          // "municipio" | "estado" | "regiao" | "brasil"
     string? Setor = null,               // negócio: nome da classe CNAE
-    string? CnaeClasse = null);
+    string? CnaeClasse = null,
+    string? CodigoLocal = null);        // código IBGE do lugar, para mandar de volta como contexto
 
 public sealed record ChatResponse(
     string Resposta,                    // texto em linguagem simples

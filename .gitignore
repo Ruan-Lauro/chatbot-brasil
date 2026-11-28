@@ -480,3 +480,7 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Tela em React: o build (npm run build em web/) vai para o wwwroot da API e não é versionado.
+src/Chatbot.Api/wwwroot/
+web/dist/

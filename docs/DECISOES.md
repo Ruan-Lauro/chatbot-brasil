@@ -679,3 +679,22 @@ chave e teto, e importar INEP e CAGED no banco de produção.
 
 **Testes:** 614 passando.
 
+## 23. Chatbot em React com fluxo guiado e contexto (28/11/2026)
+
+**Decisões:**
+- A página em JavaScript puro virou um chatbot em **React + TypeScript + Tailwind** (Vite), na
+  pasta `web/`. O build vai para o `wwwroot` da API: continua um só serviço para publicar. O build
+  não é versionado; o Dockerfile e o CI geram.
+- **Fluxo guiado** com perguntas prontas, porque o sistema responde bem a um conjunto conhecido de
+  perguntas (profissão ou negócio × lugar). Os botões mandam os códigos escolhidos (CBO, CNAE,
+  IBGE), então a profissão e o lugar não dependem da IA. A busca mostra os títulos oficiais, o que
+  resolve casos como "eletricista" (a busca escrita caía em técnicos marítimos).
+- **Contexto da conversa** mandado pela tela a cada pergunta (`ContextoConversa`), em vez de guardar
+  sessão no servidor: a API continua sem estado e fácil de escalar. O código completa o que a
+  pergunta não disser; a IA só recebe um resumo para entender a intenção da continuação.
+- Lógica da conversa em funções puras (`fluxo.ts`), testadas sem tela; componentes só desenham.
+  Testes da tela com Vitest + Testing Library (fetch simulado), no mesmo espírito dos testes da API.
+- Gráficos com Recharts, carregados sob demanda (a biblioteca é ~110 kB compactada).
+
+**Testes:** 619 na API e 36 na tela.
+

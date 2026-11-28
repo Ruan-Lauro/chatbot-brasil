@@ -8,3 +8,6 @@ tests/
 docs/
 avaliacao/
 *.user
+web/node_modules/
+web/dist/
+src/Chatbot.Api/wwwroot/

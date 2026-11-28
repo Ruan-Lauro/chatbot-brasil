@@ -563,10 +563,19 @@ outubro de 2025 dá +85.147, o número oficial do mês. Dezembro tem saldo muito
 
 ## Fase 6 — Vitrine 🟡 (falta publicar)
 
-**Tela do chat** em http://localhost:5029: página estática servida pela própria API, com o
-veredito colorido, o texto, os motivos, gráficos de emprego e salário ano a ano (Chart.js),
-todos os números, fontes e avisos. Funciona no celular e no tema escuro. Quando faltam dados,
-mostra o que o sistema sabe fazer e um modelo de pergunta que dá para clicar.
+**Chatbot em React** (TypeScript + Tailwind) em http://localhost:5029, servido pela própria API.
+A primeira versão era uma página com um campo de pergunta; virou uma conversa:
+- **Fluxo guiado** com perguntas prontas, para levar a pessoa ao que o sistema sabe responder:
+  profissão ou negócio (busca nos catálogos oficiais, que mostra os títulos da CBO e da CNAE, ou
+  sugestões) → lugar (Brasil, estado, região ou cidade) → o que quer saber (vale a pena, está
+  contratando, concorrência). Também há "O que você sabe fazer?" e a análise por CNPJ.
+- **Conversa com contexto:** depois de uma resposta, "e em Teresina?" mantém a profissão e "e
+  técnico de enfermagem?" mantém o lugar. Botões sugerem a continuação: comparar com o Brasil, outro
+  lugar, outra profissão ou um negócio no mesmo lugar, entender os números.
+- Cada resposta mostra o veredito, o texto, os motivos, gráficos de emprego e salário ano a ano,
+  todos os números, fontes e avisos. Funciona no celular e no tema escuro.
+- Conferido com a IA real: "eletricista" escolhido na busca vai para a CBO 7156 (a busca escrita
+  caía em 3413), Curitiba → Depende; depois "E em Florianópolis?" manteve a profissão → Cuidado.
 
 **Proteções de custo:**
 - Limite de 30 perguntas por hora por IP (já existia desde a Fase 2). Na hospedagem, com
@@ -601,7 +610,7 @@ agora descarta o texto de negócio que cita menos de dois números dos motivos (
 pequenas não contam) e usa o texto padrão. **Ainda não reavaliado com a IA real** (a rodada foi
 cancelada). Próximo passo: reavaliar e repetir a avaliação com a IA da Anthropic.
 
-**Publicação:** `Dockerfile` (imagem conferida rodando contra o banco local), CI no GitHub
+**Publicação:** `Dockerfile` (gera a tela em React e a API; imagem conferida rodando contra o banco local), CI no GitHub
 Actions (`.github/workflows/ci.yml`) e README. **Falta:** escolher a hospedagem, criar o
 repositório no GitHub e configurar o banco e a chave da IA em produção.
 

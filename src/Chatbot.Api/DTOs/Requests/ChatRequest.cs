@@ -9,4 +9,7 @@ public sealed class ChatRequest
     [Required(ErrorMessage = "Escreva a pergunta.")]
     [StringLength(500, MinimumLength = 5, ErrorMessage = "A pergunta deve ter entre 5 e 500 caracteres.")]
     public string Pergunta { get; init; } = "";
+
+    /// <summary>Assunto da conversa até aqui (o "entendimento" da resposta anterior). Opcional.</summary>
+    public ContextoConversa? Contexto { get; init; }
 }

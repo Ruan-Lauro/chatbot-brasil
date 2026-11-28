@@ -351,7 +351,7 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **614 testes**, que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **619 testes** na API (mais 36 da tela, com Vitest e Testing Library), que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
@@ -503,18 +503,33 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    U["Navegador"] -->|"GET /"| W["wwwroot<br/>index.html · app.js · estilo.css<br/>(Chart.js)"]
-    U -->|"POST /api/v1/chat"| RL["Limite por IP<br/>(30 perguntas/hora)"]
+    U["Navegador<br/>React + TypeScript + Tailwind<br/>(web/, gerado no wwwroot)"] -->|"POST /api/v1/chat<br/>pergunta + contexto"| RL["Limite por IP<br/>(30 perguntas/hora)"]
+    U -->|"GET /ocupacoes, /setores,<br/>/municipios?busca="| B["Busca nos catálogos<br/>(fluxo guiado)"]
     RL --> AG["AgenteChat"]
     AG --> T["ModeloComTetoDeGasto<br/>(Decorator)"]
     T -->|"gasto do dia < teto"| IA["Ollama ou Anthropic"]
     T --> U2[("uso_ia<br/>tokens e custo por dia")]
 ```
 
-- **Tela:** página estática servida pela própria API (`UseDefaultFiles` + `UseStaticFiles`), sem
-  outro projeto para publicar. Mostra veredito, texto, motivos, gráficos das séries (emprego e
-  salário ano a ano, que agora vêm no `ChatResponse.Series`), todos os números, fontes e avisos.
-  Todo texto da API entra com `textContent`, nunca `innerHTML`.
+- **Tela:** chatbot em React 19 + TypeScript + Tailwind 4 (Vite), na pasta `web/`. `npm run build`
+  gera os arquivos no `wwwroot` da API, que serve tudo num endereço só (o build não vai para o Git;
+  sem ele, `/` explica como gerar). Em desenvolvimento, `npm run dev` (porta 5173) repassa `/api` para a API.
+  - `conversa/fluxo.ts`: o roteiro da conversa em **funções puras** (estado + ação → novo estado,
+    mensagens do robô e a pergunta para a API). Perguntas prontas levam a pessoa ao que o sistema
+    sabe responder: profissão ou negócio (busca nos catálogos CBO/CNAE ou sugestões) → lugar
+    (Brasil, estado, região ou cidade com busca) → o que quer saber. Depois de cada resposta, sugere
+    continuações (comparar com o Brasil, outro lugar, outra profissão ou negócio no mesmo lugar).
+  - `conversa/useConversa.ts`: hook que guarda as mensagens, chama a API e aplica o fluxo.
+  - Componentes: `CartaoAnalise` (veredito, texto, motivos, números, fontes), `GraficoSerie`
+    (Recharts, carregado só quando aparece o primeiro gráfico) e `Interacoes` (botões, busca, CNPJ).
+  - Todo texto da API é renderizado pelo React (sem `dangerouslySetInnerHTML`).
+- **Contexto da conversa:** cada pergunta vai com o `ContextoConversa` (o entendimento da resposta
+  anterior: profissão ou negócio, com o código, e o lugar, com o código IBGE). O **código** do
+  `AgenteChat` completa o que a pergunta nova não disser (profissão, negócio ou lugar), e a IA recebe
+  só um resumo da conversa para entender a intenção de uma continuação. A cidade que a IA devolver só
+  vale se estiver escrita na pergunta nova (ela às vezes copia a do contexto), e "Brasil" escrito vale
+  mais que ela. O fluxo guiado manda os códigos escolhidos, então não depende da IA para acertar a
+  profissão ou o lugar.
 - **Teto de gasto:** `ModeloComTetoDeGasto` envolve o modelo de IA (mesmo padrão Decorator do
   cache). Antes de cada chamada soma o gasto do dia (horário de Brasília) na tabela `uso_ia`; no
   teto (`Ia:TetoDiarioUsd`, padrão US$ 2), não chama a IA e o chat responde 503 explicando o

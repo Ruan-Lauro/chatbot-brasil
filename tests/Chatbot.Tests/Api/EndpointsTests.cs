@@ -278,18 +278,6 @@ public class EndpointsTests : IClassFixture<ApiDeTeste>, IAsyncLifetime
         resposta.EnsureSuccessStatusCode();
         Assert.Equal("text/html", resposta.Content.Headers.ContentType!.MediaType);
         var html = await resposta.Content.ReadAsStringAsync();
-        Assert.Contains("<title>Vale a pena?</title>", html);
-        Assert.Contains("app.js", html);
-    }
-
-    [Theory]
-    [InlineData("/app.js", "text/javascript")]
-    [InlineData("/estilo.css", "text/css")]
-    public async Task Arquivos_da_tela_sao_servidos(string caminho, string tipo)
-    {
-        var resposta = await _http.GetAsync(caminho);
-
-        resposta.EnsureSuccessStatusCode();
-        Assert.Equal(tipo, resposta.Content.Headers.ContentType!.MediaType);
+        Assert.Contains("<title>Vale a pena?</title>", html); // a tela em React ou o aviso de como gerá-la
     }
 }

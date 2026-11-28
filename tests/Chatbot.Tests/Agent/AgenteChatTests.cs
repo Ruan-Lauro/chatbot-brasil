@@ -609,4 +609,117 @@ public class AgenteChatTests
 
         Assert.Equal(StatusServico.Indisponivel, resultado.Status);
     }
+
+    // ---- Conversa com contexto (front-end em React) ----
+
+    private static readonly Municipio Teresina = new("2211001", "Teresina", "PI");
+
+    private static ContextoConversa ContextoEnfermagemJf => new()
+    {
+        Intencao = "carreira", Ocupacao = Enfermagem.Nome, CboFamilia = "3222",
+        Local = "Juiz de Fora (MG)", NivelLocal = "municipio", CodigoLocal = "3136702",
+    };
+
+    private async Task<ChatResponse> Continuar(string pergunta, ContextoConversa contexto)
+    {
+        var resultado = await Criar().ResponderAsync(new ChatRequest { Pergunta = pergunta, Contexto = contexto });
+        Assert.Equal(StatusServico.Ok, resultado.Status);
+        return resultado.Valor!;
+    }
+
+    [Fact]
+    public async Task Continuacao_so_com_o_lugar_usa_a_profissao_da_conversa()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":[],"municipio":"Teresina","uf":null,"regiao":null,"anos":null}""");
+        _repositorio.ObterOcupacaoAsync("3222", Arg.Any<CancellationToken>()).Returns(Enfermagem);
+        _repositorio.BuscarMunicipiosAsync("Teresina", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([Teresina]);
+
+        await Continuar("E em Teresina?", ContextoEnfermagemJf);
+
+        await _analise.Received(1).ObterAsync("3222", Arg.Is<AnaliseQuery>(q => q.Municipio == "2211001"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Continuacao_so_com_a_profissao_usa_o_lugar_da_conversa()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+        _repositorio.ObterMunicipioAsync("3136702", Arg.Any<CancellationToken>()).Returns(JuizDeFora);
+
+        var resposta = await Continuar("E técnico de enfermagem?", ContextoEnfermagemJf with { CboFamilia = "2235", Ocupacao = "Enfermeiros" });
+
+        await _analise.Received(1).ObterAsync("3222", Arg.Is<AnaliseQuery>(q => q.Municipio == "3136702"), Arg.Any<CancellationToken>());
+        Assert.DoesNotContain(resposta.Avisos, a => a.Contains("Brasil inteiro"));
+    }
+
+    [Fact]
+    public async Task Brasil_dito_na_pergunta_vale_mais_que_a_cidade_copiada_do_contexto()
+    {
+        // A IA recebe o contexto e às vezes copia a cidade dele, mesmo quando a pessoa pediu o Brasil.
+        IaExtrai("""{"intencao":"carreira","ocupacoes":[],"municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+        _repositorio.ObterOcupacaoAsync("3222", Arg.Any<CancellationToken>()).Returns(Enfermagem);
+
+        await Continuar("E no Brasil todo?", ContextoEnfermagemJf);
+
+        await _analise.Received(1).ObterAsync("3222",
+            Arg.Is<AnaliseQuery>(q => q.Municipio == null && q.Uf == null && q.Regiao == null), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_IA_recebe_o_contexto_da_conversa_para_entender_a_continuacao()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":[],"municipio":"Teresina","uf":null,"regiao":null,"anos":null}""");
+        _repositorio.ObterOcupacaoAsync("3222", Arg.Any<CancellationToken>()).Returns(Enfermagem);
+        _repositorio.BuscarMunicipiosAsync("Teresina", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([Teresina]);
+
+        await Continuar("E em Teresina?", ContextoEnfermagemJf);
+
+        await _modelo.Received().GerarAsync(Arg.Is<PedidoModelo>(p => p.Esquema.HasValue
+            && p.Mensagens[0].Texto.Contains("Técnicos e auxiliares de enfermagem")
+            && p.Mensagens[0].Texto.Contains("Juiz de Fora (MG)")
+            && p.Mensagens[0].Texto.Contains("E em Teresina?")), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Continuacao_de_negocio_usa_o_setor_da_conversa()
+    {
+        NegocioConfigurado();
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":"Teresina","uf":null,"regiao":null,"anos":null}""");
+        _repositorio.ObterSetorAsync("47211", Arg.Any<CancellationToken>()).Returns(Padaria);
+        _repositorio.BuscarMunicipiosAsync("Teresina", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([Teresina]);
+        _setor.ObterAsync("47211", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(AnaliseSetor()));
+        var contexto = new ContextoConversa
+        {
+            Intencao = "negocio", Setor = Padaria.Nome, CnaeClasse = "47211",
+            Local = "Juiz de Fora (MG)", NivelLocal = "municipio", CodigoLocal = "3136702",
+        };
+
+        await Continuar("E em Teresina?", contexto);
+
+        await _setor.Received(1).ObterAsync("47211", Arg.Is<AnaliseQuery>(q => q.Municipio == "2211001"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Trocar_de_profissao_para_negocio_no_mesmo_lugar()
+    {
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":"farmácia","municipio":null,"uf":null,"regiao":null,"anos":null}""");
+        _repositorio.ObterMunicipioAsync("3136702", Arg.Any<CancellationToken>()).Returns(JuizDeFora);
+        _repositorio.BuscarSetoresAsync("farmácia", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new SetorEncontrado(new Setor("47717", "Comércio varejista de produtos farmacêuticos", "G"), "Farmácia")]);
+        _setor.ObterAsync("47717", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(AnaliseSetor()));
+        IaRedige(TextoNegocio);
+
+        await Continuar("E se eu abrir uma farmácia aqui?", ContextoEnfermagemJf);
+
+        await _setor.Received(1).ObterAsync("47717", Arg.Is<AnaliseQuery>(q => q.Municipio == "3136702"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Entendimento_traz_o_codigo_do_lugar_para_o_proximo_contexto()
+    {
+        var resposta = await Perguntar();
+
+        Assert.Equal("3136702", resposta.Entendimento!.CodigoLocal);
+    }
 }
