@@ -109,4 +109,27 @@ describe("chat guiado", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("muitas perguntas nesta hora");
     expect(within(screen.getByRole("main")).getByRole("button", { name: "Avaliar uma profissão" })).toBeInTheDocument();
   });
+
+  it("comparação mostra os dois lugares lado a lado", async () => {
+    const lugar = (nome: string, codigo: string, nivel: "verde" | "amarelo", pontos: number, saldo: number) => ({
+      local: { nivel: "municipio" as const, codigo, nome },
+      dadosSuficientes: true,
+      veredito: { nivel, rotulo: nivel === "verde" ? "Boa aposta" : "Depende", pontos, confianca: "media" as const, motivos: [`Motivo de ${nome}`] },
+      indicadores: [{ codigo: "saldo_12_meses", nome: "Saldo", valor: saldo, unidade: "vínculos", status: "ok", interpretacao: null, fonte: "CAGED", pontos: null }],
+      series: [],
+    });
+    vi.stubGlobal("fetch", vi.fn(() => responder({
+      ...analiseJf, veredito: null, resposta: "Teresina (PI) parece melhor que Picos (PI).",
+      comparacao: [lugar("Picos (PI)", "2208007", "amarelo", 1, 30), lugar("Teresina (PI)", "2211001", "verde", 3, -1)],
+    })));
+    const usuario = userEvent.setup();
+    render(<App />);
+
+    await usuario.type(screen.getByRole("textbox", { name: "Sua pergunta" }), "Compare Picos e Teresina{Enter}");
+
+    expect(await screen.findByText("Teresina (PI) parece melhor que Picos (PI).")).toBeInTheDocument();
+    expect(screen.getByText("Boa aposta")).toBeInTheDocument();
+    expect(screen.getByText("+30 empregos")).toBeInTheDocument();
+    expect(screen.getByText("-1 emprego")).toBeInTheDocument();
+  });
 });

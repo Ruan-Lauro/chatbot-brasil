@@ -12,4 +12,7 @@ public sealed class ChatRequest
 
     /// <summary>Assunto da conversa até aqui (o "entendimento" da resposta anterior). Opcional.</summary>
     public ContextoConversa? Contexto { get; init; }
+
+    /// <summary>Segundo lugar, para comparar com o lugar da pergunta (ou da conversa). Opcional.</summary>
+    public LugarConversa? CompararCom { get; init; }
 }

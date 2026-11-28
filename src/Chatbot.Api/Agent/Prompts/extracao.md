@@ -27,4 +27,7 @@ Campos:
   ou se a cidade for inconfundível. null se não souber.
 - regiao: "norte", "nordeste", "sudeste", "sul" ou "centro_oeste", só se a pessoa citar a
   região do Brasil. null se não citar.
+- comparar_com: só quando a pessoa pede para comparar dois lugares: o segundo lugar (cidade,
+  estado ou região), como ela escreveu. O primeiro vai em municipio, uf ou regiao. null se não
+  houver comparação.
 - anos: período de análise em anos, se a pessoa citar (ex.: "últimos 10 anos" → 10). null se não citar.

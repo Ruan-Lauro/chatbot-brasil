@@ -47,8 +47,21 @@ public sealed class AnaliseEmpresaService(
         if (!empresa.Ativa)
             avisos.Add($"Atenção: no cadastro da Receita, a situação deste CNPJ é {empresa.Situacao}.");
 
+        // Caso real (Magazine Luiza, sede em Franca): numa empresa grande, boa parte dos empregos do
+        // setor na cidade da sede é dela mesma, e a tendência da cidade reflete mais a empresa que o
+        // mercado. O setor no Brasil inteiro entra para comparar.
+        AnaliseSetorResponse? mercadoBrasil = null;
+        if (empresa.GrandePorte && mercado.Valor!.Local.Nivel != "brasil")
+        {
+            var brasil = await analiseSetor.ObterAsync(empresa.CnaeClasse, new AnaliseQuery(), ct);
+            if (brasil.Status == StatusServico.Ok) mercadoBrasil = brasil.Valor;
+            avisos.Add($"Empresa de grande porte: em {mercado.Valor.Local.Nome}, onde fica este CNPJ, boa parte dos " +
+                       "empregos do setor pode ser da própria empresa (sede, escritórios, centros de distribuição), e " +
+                       "ela atua em outros lugares. Por isso a análise mostra também o setor no Brasil inteiro.");
+        }
+
         return ResultadoServico<AnaliseEmpresaResponse>.Ok(
-            new AnaliseEmpresaResponse(empresa.ParaDto(), mercado.Valor!, avisos));
+            new AnaliseEmpresaResponse(empresa.ParaDto(), mercado.Valor!, avisos, mercadoBrasil));
     }
 
     /// <summary>A cidade da empresa; se ela não estiver no catálogo (ou vier sem código), o estado.</summary>

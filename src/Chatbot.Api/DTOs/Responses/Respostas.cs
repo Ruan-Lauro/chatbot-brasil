@@ -61,7 +61,16 @@ public sealed record ChatResponse(
     SugestaoDto? Sugestao,              // preenchido quando DadosSuficientes = false
     bool TextoGeradoPorIa,              // false = texto padrão montado pelo código
     string? Modelo,
-    IReadOnlyList<SerieDto>? Series = null); // emprego e salário ano a ano, para os gráficos da tela
+    IReadOnlyList<SerieDto>? Series = null, // emprego e salário ano a ano, para os gráficos da tela
+    IReadOnlyList<LugarComparadoDto>? Comparacao = null); // quando a pergunta compara dois lugares
+
+/// <summary>Um dos lugares de uma comparação: o veredito e os números de cada um, lado a lado.</summary>
+public sealed record LugarComparadoDto(
+    LocalDto Local,
+    bool DadosSuficientes,
+    VereditoDto? Veredito,
+    IReadOnlyList<IndicadorDto> Indicadores,
+    IReadOnlyList<SerieDto> Series);
 
 public sealed record AnaliseCarreiraResponse(
     OcupacaoDto Ocupacao,
@@ -113,7 +122,8 @@ public sealed record EmpresaDto(
 public sealed record AnaliseEmpresaResponse(
     EmpresaDto Empresa,
     AnaliseSetorResponse Mercado,
-    IReadOnlyList<string> Avisos);
+    IReadOnlyList<string> Avisos,
+    AnaliseSetorResponse? MercadoBrasil = null); // empresa de grande porte: o setor também no Brasil inteiro
 
 public sealed record FonteDto(
     string Nome,

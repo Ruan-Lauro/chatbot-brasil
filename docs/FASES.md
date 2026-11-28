@@ -574,6 +574,11 @@ A primeira versão era uma página com um campo de pergunta; virou uma conversa:
   lugar, outra profissão ou um negócio no mesmo lugar, entender os números.
 - Cada resposta mostra o veredito, o texto, os motivos, gráficos de emprego e salário ano a ano,
   todos os números, fontes e avisos. Funciona no celular e no tema escuro.
+- **Comparação entre dois lugares** ("compare Picos e Teresina", ou os botões "Comparar com o
+  Brasil" e "Comparar com outro lugar"): os dois lugares lado a lado, com a conclusão calculada
+  pelo código. Ex. real: negócio de software em Picos × Teresina → os dois +1 ponto, "parecidos".
+- **CNPJ de empresa grande** compara o setor na cidade da empresa com o Brasil. Ex. real: Magazine
+  Luiza → varejo em Franca −3 × Brasil −2, com aviso de que a sede pesa nos números de Franca.
 - Conferido com a IA real: "eletricista" escolhido na busca vai para a CBO 7156 (a busca escrita
   caía em 3413), Curitiba → Depende; depois "E em Florianópolis?" manteve a profissão → Cuidado.
 

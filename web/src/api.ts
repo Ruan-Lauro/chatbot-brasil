@@ -1,5 +1,6 @@
 import type {
   ContextoConversa,
+  LugarConversa,
   MunicipioEncontrado,
   OcupacaoEncontrada,
   RespostaChat,
@@ -9,13 +10,17 @@ import type {
 export type ResultadoPergunta = { ok: true; resposta: RespostaChat } | { ok: false; erro: string };
 
 /** POST /api/v1/chat. Erros viram uma mensagem em português para mostrar na conversa. */
-export async function perguntar(pergunta: string, contexto: ContextoConversa | null): Promise<ResultadoPergunta> {
+export async function perguntar(
+  pergunta: string,
+  contexto: ContextoConversa | null,
+  compararCom?: LugarConversa,
+): Promise<ResultadoPergunta> {
   let r: Response;
   try {
     r = await fetch("/api/v1/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(contexto ? { pergunta, contexto } : { pergunta }),
+      body: JSON.stringify({ pergunta, ...(contexto && { contexto }), ...(compararCom && { compararCom }) }),
     });
   } catch {
     return { ok: false, erro: "Não consegui falar com o servidor. Confira se a API está rodando." };

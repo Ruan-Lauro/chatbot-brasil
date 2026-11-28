@@ -55,6 +55,9 @@ public sealed record Empresa(
 {
     public bool Ativa => Situacao.Equals("ATIVA", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>A Receita chama de "DEMAIS" quem não é microempresa nem empresa de pequeno porte.</summary>
+    public bool GrandePorte => Porte?.Equals("DEMAIS", StringComparison.OrdinalIgnoreCase) == true;
+
     /// <summary>Os 5 primeiros dígitos da subclasse são a classe usada pela RAIS.</summary>
     public string CnaeClasse => CnaeSubclasse[..5];
 

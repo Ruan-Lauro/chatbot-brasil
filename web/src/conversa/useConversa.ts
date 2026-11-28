@@ -39,7 +39,7 @@ export function useConversa() {
       if (!passo.pedido) return;
 
       setCarregando(true);
-      const resultado = await perguntar(passo.pedido.pergunta, passo.pedido.contexto);
+      const resultado = await perguntar(passo.pedido.pergunta, passo.pedido.contexto, passo.pedido.compararCom);
       setCarregando(false);
 
       if (!resultado.ok) {

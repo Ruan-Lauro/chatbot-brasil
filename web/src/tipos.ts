@@ -67,6 +67,23 @@ export interface RespostaChat {
   textoGeradoPorIa: boolean;
   modelo: string | null;
   series: Serie[] | null;
+  /** Quando a pergunta compara dois lugares: o veredito e os números de cada um. */
+  comparacao?: LugarComparado[] | null;
+}
+
+export interface LugarComparado {
+  local: { nivel: NivelLocal; codigo: string; nome: string };
+  dadosSuficientes: boolean;
+  veredito: Veredito | null;
+  indicadores: Indicador[];
+  series: Serie[];
+}
+
+/** Segundo lugar de uma comparação (ChatRequest.CompararCom no C#). */
+export interface LugarConversa {
+  local: string;
+  nivelLocal: NivelLocal;
+  codigoLocal: string;
 }
 
 /** O assunto da conversa, mandado junto com cada pergunta (ChatRequest.Contexto no C#). */

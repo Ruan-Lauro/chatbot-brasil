@@ -70,7 +70,7 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
     private async Task<TextoRedigido> RedigirAsync(
         string prompt, string pergunta, string fatos, string textoPadrao, int maxTokens, CancellationToken ct,
         IReadOnlyList<string>? frasesProibidas = null, IReadOnlyList<string>? proibidasNaAbertura = null,
-        string? motivosParaCitar = null)
+        string? motivosParaCitar = null, string? aberturaDeveConter = null)
     {
         try
         {
@@ -93,6 +93,12 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
             if (proibidasNaAbertura?.FirstOrDefault(f => abertura.Contains(f, StringComparison.OrdinalIgnoreCase)) is { } marca)
             {
                 logger?.LogWarning("Texto da IA descartado: a primeira frase (\"{Abertura}\") traz \"{Marca}\", de outro veredito.", abertura, marca);
+                return new TextoRedigido(textoPadrao, false, []);
+            }
+
+            if (aberturaDeveConter is not null && !abertura.Contains(aberturaDeveConter, StringComparison.OrdinalIgnoreCase))
+            {
+                logger?.LogWarning("Texto da IA descartado: a primeira frase (\"{Abertura}\") não traz a conclusão calculada.", abertura);
                 return new TextoRedigido(textoPadrao, false, []);
             }
 
@@ -198,7 +204,64 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
     {
         var v = a.Veredito!;
         return $"Mercado de {a.Setor.Nome.ToLowerInvariant()} {Em(a.Local)}: " +
-               $"{v.Rotulo}, com confiança {v.Confianca}. " + string.Join(" ", v.Motivos);
+               $"{v.Rotulo}, com confiança {Confianca(v.Confianca)}. " + string.Join(" ", v.Motivos);
+    }
+
+    /// <summary>"media" (código) → "média" (texto).</summary>
+    private static string Confianca(string confianca) => confianca == "media" ? "média" : confianca;
+
+    // ---- Comparação entre dois lugares ----
+
+    /// <summary>
+    /// Dois lugares lado a lado. A conclusão ("Teresina parece melhor que Picos") é do código; a IA
+    /// começa por ela e explica com os motivos. Sem a conclusão na primeira frase, vale o texto padrão.
+    /// </summary>
+    public Task<TextoRedigido> RedigirComparacaoAsync(string pergunta, string assunto, LugarComparadoDto a, LugarComparadoDto b,
+        ConclusaoComparacao.Resultado conclusao, int maxTokens = 450, CancellationToken ct = default)
+    {
+        var vencedor = conclusao.Vencedor is null ? null : NomeCurto(conclusao.Vencedor);
+        string[] proibidas = conclusao.Vencedor is null ? ["melhor", "à frente", "a frente"] : ["parecid", "empat"];
+        var motivos = string.Join(" ", new[] { a, b }.SelectMany(l => l.Veredito?.Motivos ?? []));
+        return RedigirAsync("redacao_comparacao", pergunta, MontarFatosComparacao(assunto, a, b, conclusao),
+            TextoPadraoComparacao(a, b, conclusao), maxTokens, ct,
+            proibidasNaAbertura: proibidas, motivosParaCitar: motivos, aberturaDeveConter: vencedor);
+    }
+
+    public static string MontarFatosComparacao(string assunto, LugarComparadoDto a, LugarComparadoDto b, ConclusaoComparacao.Resultado conclusao)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"Assunto: {assunto}.");
+        sb.AppendLine($"Conclusão calculada: {conclusao.Frase}.");
+        sb.AppendLine($"Comece com: \"{conclusao.Frase}\".");
+        foreach (var l in new[] { a, b })
+        {
+            sb.AppendLine();
+            sb.AppendLine($"Lugar: {l.Local.Nome}.");
+            if (l.Veredito is not { } v)
+            {
+                sb.AppendLine("Sem dados suficientes nesse lugar.");
+                continue;
+            }
+            sb.AppendLine($"Veredito: {v.Rotulo} ({v.Pontos} pontos), confiança {Confianca(v.Confianca)}.");
+            sb.AppendLine("Motivos:");
+            foreach (var m in v.Motivos) sb.AppendLine($"- {m}");
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    public static string TextoPadraoComparacao(LugarComparadoDto a, LugarComparadoDto b, ConclusaoComparacao.Resultado conclusao)
+    {
+        static string Resumo(LugarComparadoDto l) => l.Veredito is { } v
+            ? $"{l.Local.Nome}: {v.Rotulo} ({(v.Pontos > 0 ? "+" : "")}{v.Pontos} pontos, confiança {Confianca(v.Confianca)})."
+            : $"{l.Local.Nome}: sem dados suficientes.";
+        return $"{conclusao.Frase}. {Resumo(a)} {Resumo(b)} Os números de cada lugar estão lado a lado abaixo.";
+    }
+
+    /// <summary>"Picos (PI)" → "Picos".</summary>
+    private static string NomeCurto(string lugar)
+    {
+        var i = lugar.IndexOf(" (", StringComparison.Ordinal);
+        return i > 0 ? lugar[..i] : lugar;
     }
 
     /// <summary>Resposta sem IA: veredito + motivos. Usada quando a IA falha ou inventa números.</summary>
@@ -206,7 +269,7 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
     {
         var v = a.Veredito!;
         return $"Veredito para {a.Ocupacao.Nome.ToLowerInvariant()} {Em(a.Local)}: " +
-               $"{v.Rotulo}, com confiança {v.Confianca}. " + string.Join(" ", v.Motivos);
+               $"{v.Rotulo}, com confiança {Confianca(v.Confianca)}. " + string.Join(" ", v.Motivos);
     }
 
     private static string Valor(IndicadorDto i) => i.Unidade switch
