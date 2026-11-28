@@ -343,14 +343,19 @@ public sealed partial class AgenteChat(
 
         // Na continuação, a IA recebe o contexto e às vezes copia a cidade dele: a cidade só vale
         // se estiver escrita na pergunta nova, e "Brasil" escrito na pergunta vale mais que ela.
+        // Caso real: "…no Brasil?" virou Brasília, porque a IA pôs "Brasil" (ou "Brasília") no campo da
+        // cidade e a busca de municípios acha "Brasília" pelo trecho "brasil". "Brasil" é o país; e quando
+        // a pessoa escreve "Brasil", a cidade da IA só vale se também estiver escrita na pergunta.
         var municipioDaIa = intencao.Municipio;
-        if (contexto is not null)
-        {
-            if (municipioDaIa is not null && !normalizada.Contains(TextoBusca.Normalizar(municipioDaIa).Split(' ')[0]))
-                municipioDaIa = null;
-            if (municipioDaIa is null && RegexBrasil().IsMatch(normalizada))
-                return new(Localidade.Brasil, null, [], true);
-        }
+        if (municipioDaIa is not null && TextoBusca.Normalizar(municipioDaIa) is "brasil" or "brasil inteiro")
+            municipioDaIa = null;
+        var citaBrasil = RegexBrasil().IsMatch(normalizada);
+        if (municipioDaIa is not null && (contexto is not null || citaBrasil)
+            && !normalizada.Contains(TextoBusca.Normalizar(municipioDaIa).Split(' ')[0]))
+            municipioDaIa = null;
+        if (municipioDaIa is null && citaBrasil
+            && Geografia.EstadoNaPergunta(pergunta) is null && Geografia.RegiaoNaPergunta(pergunta) is null)
+            return new(Localidade.Brasil, null, [], true);
 
         if (municipioDaIa is { } nome)
         {

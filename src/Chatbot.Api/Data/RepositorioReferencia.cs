@@ -58,7 +58,7 @@ public sealed class RepositorioReferencia(AppDbContext db) : IRepositorioReferen
 
     public async Task<IReadOnlyList<OcupacaoEncontrada>> BuscarOcupacoesAsync(string termo, int limite, CancellationToken ct = default)
     {
-        var termos = TextoBusca.Termos(termo);
+        var termos = SemPalavrasCurtas(TextoBusca.Termos(termo));
         if (termos.Count == 0) return [];
 
         var normalizado = TextoBusca.Normalizar(termo);
@@ -115,6 +115,15 @@ public sealed class RepositorioReferencia(AppDbContext db) : IRepositorioReferen
 
     public async Task<(int Municipios, int Ocupacoes)> ContarAsync(CancellationToken ct = default) =>
         (await db.Municipios.CountAsync(ct), await db.Ocupacoes.CountAsync(ct));
+
+    /// <summary>
+    /// "ti" ou "rh" casariam com pedaços de outras palavras ("logística"): só contam quando são o único termo.
+    /// </summary>
+    private static IReadOnlyList<string> SemPalavrasCurtas(IReadOnlyList<string> termos)
+    {
+        var longos = termos.Where(t => t.Length > 2).ToList();
+        return longos.Count > 0 ? longos : termos;
+    }
 
     private static readonly HashSet<string> PalavrasGenericasDeNegocio = ["empresa", "negocio", "firma", "ramo"];
 

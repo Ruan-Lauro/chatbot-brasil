@@ -18,6 +18,8 @@ public static class NomesDeProfissao
         ["engenheiro de software"] = "2124", ["desenvolvedor de software"] = "2124",
         // Avaliação: "eletricista" no catálogo caía em 3413 (técnicos marítimos de máquinas).
         ["eletricista"] = "7156",
+        // Caso real: "analista de TI" caía em analista de logística ("ti" dentro de "logística").
+        ["ti"] = "2124", ["analista de ti"] = "2124", ["tecnologia da informacao"] = "2124",
     };
 
     private static readonly Dictionary<string, string> Avisos = new()
