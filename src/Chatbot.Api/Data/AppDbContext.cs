@@ -11,6 +11,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<CacheConsulta> CacheConsultas => Set<CacheConsulta>();
     public DbSet<FormadosCursoUf> FormadosCursos => Set<FormadosCursoUf>();
     public DbSet<CursoPublicoRef> CursosPublicos => Set<CursoPublicoRef>();
+    public DbSet<CagedOcupacaoMes> CagedOcupacoes => Set<CagedOcupacaoMes>();
+    public DbSet<CagedSetorMes> CagedSetores => Set<CagedSetorMes>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -92,6 +94,34 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(c => c.Vagas).HasColumnName("vagas");
             e.HasIndex(c => new { c.Ano, c.CodigoMunicipio });
             e.HasIndex(c => new { c.Ano, c.Uf });
+        });
+
+        modelBuilder.Entity<CagedOcupacaoMes>(e =>
+        {
+            e.ToTable("caged_ocupacao");
+            e.HasKey(c => new { c.Arquivo, c.Competencia, c.Municipio, c.Familia });
+            e.Property(c => c.Arquivo).HasColumnName("arquivo").HasMaxLength(20);
+            e.Property(c => c.Competencia).HasColumnName("competencia");
+            e.Property(c => c.Uf).HasColumnName("uf").HasMaxLength(2);
+            e.Property(c => c.Municipio).HasColumnName("municipio").HasMaxLength(6);
+            e.Property(c => c.Familia).HasColumnName("familia").HasMaxLength(4);
+            e.Property(c => c.Admissoes).HasColumnName("admissoes");
+            e.Property(c => c.Desligamentos).HasColumnName("desligamentos");
+            e.HasIndex(c => new { c.Familia, c.Competencia });
+        });
+
+        modelBuilder.Entity<CagedSetorMes>(e =>
+        {
+            e.ToTable("caged_setor");
+            e.HasKey(c => new { c.Arquivo, c.Competencia, c.Municipio, c.Classe });
+            e.Property(c => c.Arquivo).HasColumnName("arquivo").HasMaxLength(20);
+            e.Property(c => c.Competencia).HasColumnName("competencia");
+            e.Property(c => c.Uf).HasColumnName("uf").HasMaxLength(2);
+            e.Property(c => c.Municipio).HasColumnName("municipio").HasMaxLength(6);
+            e.Property(c => c.Classe).HasColumnName("classe").HasMaxLength(5);
+            e.Property(c => c.Admissoes).HasColumnName("admissoes");
+            e.Property(c => c.Desligamentos).HasColumnName("desligamentos");
+            e.HasIndex(c => new { c.Classe, c.Competencia });
         });
     }
 }

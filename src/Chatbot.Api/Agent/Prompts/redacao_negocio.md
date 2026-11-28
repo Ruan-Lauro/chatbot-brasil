@@ -20,6 +20,8 @@ Regras obrigatórias:
 - Se um motivo traz só um número, sem dizer se é bom ou ruim, não dê opinião sobre ele.
 - Não use listas, títulos, emojis nem markdown.
 - Não garanta resultados.
+- O motivo "Nos últimos 12 meses" fala do momento atual (CAGED); os outros, dos últimos anos (RAIS).
+  Não misture os dois períodos.
 - Se algum motivo trouxer um alerta (salto em um único ano, queda, muita oferta para a população,
-  pouca renda), termine com ele, explicado de forma simples. Se não houver alerta, termine
+  pouca renda, momento atual contrário à tendência), termine com ele, explicado de forma simples. Se não houver alerta, termine
   resumindo o veredito. Não procure pontos negativos que não estejam nos motivos.

@@ -610,3 +610,36 @@ teste com a IA real.
 **Não testado:** o chat de negócio com a IA real (o Ollama estava fechado); só com IA falsa.
 
 **Testes:** 481 passando.
+
+## 19. Correções do chat com perguntas reais (28/11/2026)
+
+- **Negócio "padaria em Picos":** veredito amarelo e a IA abriu com "O mercado exige cuidado"
+  (frase de exemplo do prompt). Agora os fatos dizem com que frase começar e o código descarta
+  o texto que usa a frase de outro veredito. Empregos passaram a ser explicados como tamanho do
+  setor, e o salário como o que o setor paga.
+- **"Empresa de construir software":** a busca exigia todas as palavras no nome da CNAE.
+  Palavras genéricas ("empresa", "negócio") são ignoradas e "software" entrou nos nomes populares.
+- **"Desenvolvedor":** caía em Técnicos de desenvolvimento (3171, 104 mil empregos, em queda),
+  quando a maior parte dos desenvolvedores está em Analistas de TI (2124, 490 mil, crescendo
+  7,3% ao ano). `NomesDeProfissao` resolve antes do catálogo, com aviso das duas famílias.
+- **"De 2020 a 2026":** a IA calculava anos = 6 e a análise ia de 2019 a 2025. O código lê os
+  anos da pergunta (`Periodo`) e avisa quando os dados não chegam ao ano pedido.
+
+## 20. Registro da Fase 5 — Agora (CAGED) (28/11/2026)
+
+**Decisões:**
+- Microdados do PDET em vez de painel ou API de terceiros: são a fonte oficial e cobrem
+  cidade × CBO × CNAE. Importados por comando, como o INEP (sem cliente HTTP nem cache).
+- `.7z` lido direto com SharpCompress (sem extrair 450 MB por mês) e gravado com `COPY` binário.
+- Uma linha por arquivo de origem; as consultas somam. Isso torna a reimportação simples e
+  permite que FOR e EXC corrijam meses anteriores sem reescrever linhas de outros arquivos.
+- Janela: os 12 meses que terminam no mês mais recente do CAGEDMOV importado.
+- Indicador informativo, sem pontos, com alerta quando contraria a tendência da RAIS. Limite
+  de ±0,5% dos empregos para não chamar de "contratando" um saldo que é só ruído.
+- A IA recebe o saldo como mais um motivo; o prompt pede para não misturar o período do CAGED
+  (12 meses) com o da RAIS (anos).
+
+**Testado com dados reais:** 36 arquivos (out/2025 a set/2026) importados; 8 casos conferidos
+(tabela em FASES.md); chat com Ollama citando o saldo e a fonte "Novo CAGED".
+
+**Testes:** 567 passando.

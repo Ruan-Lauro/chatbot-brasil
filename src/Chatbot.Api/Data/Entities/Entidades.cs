@@ -69,3 +69,30 @@ public class CursoPublicoRef
     public int Concluintes { get; set; }
     public int Vagas { get; set; }
 }
+
+/// <summary>
+/// Admissões e desligamentos de um mês numa cidade e família CBO, vindos de um arquivo do Novo
+/// CAGED (CAGEDMOV/FOR/EXC). Cada arquivo grava as suas linhas; as consultas somam todas.
+/// </summary>
+public class CagedOcupacaoMes
+{
+    public string Arquivo { get; set; } = "";
+    public int Competencia { get; set; }
+    public string Uf { get; set; } = "";
+    public string Municipio { get; set; } = "";
+    public string Familia { get; set; } = "";
+    public int Admissoes { get; set; }
+    public int Desligamentos { get; set; }
+}
+
+/// <summary>O mesmo que <see cref="CagedOcupacaoMes"/>, por classe CNAE (5 dígitos).</summary>
+public class CagedSetorMes
+{
+    public string Arquivo { get; set; } = "";
+    public int Competencia { get; set; }
+    public string Uf { get; set; } = "";
+    public string Municipio { get; set; } = "";
+    public string Classe { get; set; } = "";
+    public int Admissoes { get; set; }
+    public int Desligamentos { get; set; }
+}

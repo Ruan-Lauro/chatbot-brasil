@@ -21,8 +21,8 @@ números e admitindo quando não há dados suficientes.
 | 2 | Agente | Chat: a IA entende a pergunta e explica o veredito | ✅ Concluída (IA local) |
 | 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | 🟡 Implementada; **sem chave da API enviada**, então não testada com a IA real; falta o teto de gasto |
 | 3 | Educação | Quantas pessoas se formam na área (concorrência) e onde estudar de graça | ✅ Concluída (Censos Superiores 2019–2024) |
-| 4 | Negócio | Análise de setor e de CNPJ ("vale a pena abrir aqui?") | ✅ Concluída (chat testado só com IA falsa) |
-| 5 | Agora | Contratações e demissões dos últimos 12 meses | ⏳ |
+| 4 | Negócio | Análise de setor e de CNPJ ("vale a pena abrir aqui?") | ✅ Concluída |
+| 5 | Agora | Contratações e demissões dos últimos 12 meses | ✅ Concluída (CAGED out/2025 a set/2026, sem pontos) |
 | 6 | Vitrine | Tela com gráficos, avaliação da IA e publicação | ⏳ |
 
 ```mermaid
@@ -36,7 +36,7 @@ flowchart LR
     F4 --> F6
     F5 --> F6
     classDef pronta fill:#d4edda,stroke:#2e7d32,color:#1b3a1e
-    class F0,F1,F2,F3 pronta
+    class F0,F1,F2,F3,F4,F5 pronta
 ```
 
 As fases 3, 4 e 5 não dependem umas das outras: cada uma só adiciona uma fonte e um
@@ -55,7 +55,7 @@ indicador novos, sem mexer no resto.
 | **INEP – Censo da Educação Superior** | Cursos, matrículas e concluintes por curso, cidade e rede (pública/privada) | Zip anual (2019: 17 MB … 2024: 457 MB), importado com `importar-inep` | 3 |
 | **BrasilAPI – CNPJ** | Situação da empresa, atividade principal (CNAE), cidade e porte (os sócios são descartados) | API `brasilapi.com.br` | 4 |
 | **Catálogo CNAE** (via DataViva) | 670 classes e 1.300 subclasses de atividade econômica | API, carregado uma vez no banco | 4 |
-| **Novo CAGED** | Admissões e demissões de cada mês, por ocupação e cidade | Arquivos mensais, importados para o banco | 5 |
+| **Novo CAGED** | Admissões e desligamentos de cada mês, por ocupação (CBO) e setor (CNAE), por cidade | Arquivos `.7z` mensais do FTP do PDET (~50 MB cada), importados com `importar-caged` | 5 |
 
 **Limites que o chat sempre deixa claros:**
 - A RAIS conta **só emprego formal** (carteira assinada e servidores). Autônomos, MEI e
@@ -506,15 +506,59 @@ campo `qsa`. Contatos (telefone, e-mail) também ficam de fora. O chat usa um pr
 
 ---
 
-## Fase 5 — Agora (CAGED) ⏳
+## Fase 5 — Agora (CAGED) ✅
 
-**Pergunta nova:** "Está contratando neste momento?"
+**Pergunta nova:** "Está contratando neste momento?" A RAIS vai só até 2025; o Novo CAGED
+mostra os últimos 12 meses (hoje, outubro de 2025 a setembro de 2026).
 
-**Dados:** microdados mensais do Novo CAGED, importados para o PostgreSQL.
+**Dados:** três arquivos por mês no FTP do Ministério do Trabalho (PDET), em `.7z`:
 
-**Lógica:** saldo de admissões menos demissões nos últimos 12 meses, por ocupação e
-cidade. Corrige o atraso da RAIS e pode virar mais um indicador, ou um alerta quando o
-momento atual contradiz a tendência dos últimos anos.
+| Arquivo | O que é | Como entra |
+|---|---|---|
+| `CAGEDMOV` | Movimentações declaradas no prazo (~4,5 milhões de linhas, 450 MB por mês) | Somadas no mês da movimentação |
+| `CAGEDFOR` | Declaradas depois do prazo, de meses anteriores | Somadas no mês em que a movimentação aconteceu |
+| `CAGEDEXC` | Declarações excluídas | Descontadas (sinal negativo) |
+
+O importador soma por mês, cidade e família CBO (e, à parte, classe CNAE) e grava só os
+totais: ~260 mil linhas por mês em cada tabela. Os 36 arquivos (614 MB) entram em ~4 min.
+
+**Particularidades dos arquivos:** texto UTF-8 com ";"; município com 6 dígitos (999999 = não
+identificado, entra só no Brasil); alguns códigos perderam o zero à esquerda (CBO `10105` =
+`010105`, Forças Armadas; subclasse `151201` = `0151201`). Conferência: o saldo do CAGEDMOV de
+outubro de 2025 dá +85.147, o número oficial do mês. Dezembro tem saldo muito negativo
+(−618 mil), como todo ano, por causa do fim dos contratos temporários.
+
+**Lógica (`MomentoAtual`, sem pontos):**
+- Saldo = admissões − desligamentos nos 12 meses mais recentes importados, no mesmo lugar da
+  tendência (a área de cima quando o lugar tem poucos empregos).
+- O saldo é comparado com os empregos formais da RAIS no último ano: ≥ +0,5% → "mais
+  contratações que demissões"; ≤ −0,5% → "mais demissões que contratações"; entre os dois,
+  "quase empatadas".
+- Alerta quando o momento contraria a tendência dos últimos anos: crescimento com saldo ≤ −0,5%
+  ("pode ser o começo de uma mudança"); queda com saldo ≥ +0,5% ("pode ser sinal de recuperação").
+- Menos de 30 movimentações em 12 meses: avisa que o número muda muito de um mês para outro.
+- Não pontua por enquanto: um ano de CAGED é pouco para calibrar limites. Decidir os pontos
+  depois de ver mais casos.
+
+**Exemplos reais (out/2025 a set/2026):**
+
+| Pergunta | Tendência RAIS (2020–2025) | Saldo CAGED 12 meses |
+|---|---|---|
+| Analistas de TI no Brasil | +7,7% ao ano | +4.160 (+0,8%): mais contratações |
+| Técnicos de enfermagem em Juiz de Fora | +4,9% ao ano | +80 (+1,3%) |
+| Técnicos de enfermagem em Picos | +28,9% ao ano | +153 (+21,6%) |
+| Advogados no Brasil | +8,1% ao ano | −1.509 (−1,1%): **alerta** |
+| Professores em MG | +9,8% ao ano | +335 (+0,3%): quase empatado (muitos são estatutários, fora do CAGED) |
+| Padaria em Juiz de Fora | +1,6% ao ano | −42 (−2,2%): **alerta** |
+| Software no estado de SP | +8,4% ao ano | −3.943 (−4,7%): **alerta** |
+
+**Limites:**
+- O CAGED não conta servidores estatutários (a RAIS conta): em áreas com muitos servidores o
+  saldo em % parece menor. A resposta avisa isso.
+- Um ano de dados: não dá para separar o que é sazonal (dezembro) do que é mudança de rumo
+  além da janela de 12 meses completos.
+- Atualizar: baixar os arquivos do mês novo no PDET e rodar `importar-caged` na pasta de novo
+  (cada arquivo substitui só as suas linhas). As tabelas ocupam ~1 GB.
 
 ---
 

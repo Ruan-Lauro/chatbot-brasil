@@ -13,6 +13,8 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - Testes: `dotnet test` (pare a API antes: o executável em uso trava o build)
 - Importar o Censo da Educação Superior (INEP): `dotnet run --project src/Chatbot.Api -- importar-inep <zip>`
   (zip dos microdados do site do INEP; importa em ~16 s e substitui o ano; hoje há 2019–2024)
+- Importar o Novo CAGED: `dotnet run --project src/Chatbot.Api -- importar-caged <pasta com os .7z>`
+  (CAGEDMOV/FOR/EXC do FTP do PDET; hoje há out/2025–set/2026 em `..\dados\caged`, ~4 min)
 - Nova migration: `dotnet ef migrations add <Nome> --project src/Chatbot.Api --output-dir Data/Migrations`
 
 ## Particularidades das fontes
@@ -39,6 +41,9 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
   consultados antes do catálogo CBO.
 - Anos citados ("de 2020 a 2026", "desde 2018") são lidos por `Periodo.NaPergunta` (código, não IA);
   `AnaliseQuery.Desde/Ate` recortam a série até o último dado e avisam quando o pedido passa dele.
+- CAGED: UTF-8 com ";", município de 6 dígitos (999999 = sem município), códigos sem zero à
+  esquerda (CBO "10105", subclasse "151201"). FOR soma no mês da movimentação, EXC desconta.
+  Não conta estatutários. O saldo de 12 meses (`MomentoAtual`) é informativo, sem pontos.
 - Séries com salto num único ano (`SerieTemporal.DetectarSalto`) pontuam pela mediana das variações
   anuais, não pelo CAGR; sempre testar regra nova com séries reais (ver caso de Picos em docs/FASES.md).
 

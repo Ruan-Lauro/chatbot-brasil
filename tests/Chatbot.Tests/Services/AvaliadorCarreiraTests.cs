@@ -534,4 +534,41 @@ public class AvaliadorCarreiraTests
         Assert.Contains("no Brasil", Ind(avaliacao, "crescimento_anual_emprego").Nome);
         Assert.Contains(avaliacao.Avisos, a => a.Contains("tendência considerada é a do Brasil"));
     }
+
+    // ---- Fase 5: momento atual (CAGED) ----
+
+    private static ResultadoFonte<MomentoEmprego> Momento(int adm, int desl) =>
+        ResultadoFonte<MomentoEmprego>.Sucesso(new MomentoEmprego(202510, 202609, adm, desl), "Novo CAGED", DateTimeOffset.UnixEpoch);
+
+    [Fact]
+    public void Saldo_dos_ultimos_12_meses_entra_como_motivo_sem_mudar_os_pontos()
+    {
+        var sem = _avaliador.Avaliar(Cenario());
+        var com = _avaliador.Avaliar(Cenario() with { MomentoLocal = Momento(1200, 1000) });
+
+        Assert.Equal(sem.Veredito!.Pontos, com.Veredito!.Pontos);
+        Assert.Null(Ind(com, "saldo_12_meses").Pontos);
+        Assert.Contains(com.Veredito.Motivos, m => m.StartsWith("Nos últimos 12 meses") && m.Contains("em Juiz de Fora"));
+        Assert.Contains(com.Avisos, a => a.Contains("CAGED conta só empregos com carteira"));
+    }
+
+    [Fact]
+    public void Lugar_com_poucos_empregos_usa_o_CAGED_da_mesma_area_da_tendencia()
+    {
+        var avaliacao = _avaliador.Avaliar(Cenario(local: Emprego(30, 0.05, 3300, 0.06)) with
+        {
+            MomentoLocal = Momento(3, 1), MomentoAcima = Momento(9000, 8000),
+        });
+
+        Assert.Equal(1000, Ind(avaliacao, "saldo_12_meses").Valor);
+    }
+
+    [Fact]
+    public void Sem_CAGED_nao_ha_indicador_nem_aviso()
+    {
+        var avaliacao = _avaliador.Avaliar(Cenario());
+
+        Assert.DoesNotContain(avaliacao.Indicadores, i => i.Codigo == "saldo_12_meses");
+        Assert.DoesNotContain(avaliacao.Avisos, a => a.Contains("CAGED"));
+    }
 }

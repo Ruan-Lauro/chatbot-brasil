@@ -24,6 +24,10 @@ public sealed record DadosSetor(
 {
     public bool EhBrasil => Area.Nivel == NivelLocalidade.Brasil;
 
+    /// <summary>Admissões e desligamentos dos últimos 12 meses no setor (Novo CAGED), no lugar e na área de cima.</summary>
+    public ResultadoFonte<MomentoEmprego>? MomentoLocal { get; init; }
+    public ResultadoFonte<MomentoEmprego>? MomentoAcima { get; init; }
+
     /// <summary>A área "de cima": o estado da cidade; o Brasil para estado e região.</summary>
     public Localidade? AreaAcima => Geografia.AreaAcima(Area);
 }
@@ -104,6 +108,8 @@ public sealed class AvaliadorSetor(RegrasSetor regras) : IAvaliador<DadosSetor>
         };
 
         var (tendencia, salto) = AvaliarTendencia(d, baseTendencia, lugarBase, motivos, indicadores);
+        MomentoAtual.Adicionar(usaAreaAcima ? d.MomentoAcima : d.MomentoLocal, lugarBase, baseTendencia, tendencia,
+            motivos, indicadores, avisos);
         var pontos = new List<int?> { tendencia };
 
         if (!d.EhBrasil)

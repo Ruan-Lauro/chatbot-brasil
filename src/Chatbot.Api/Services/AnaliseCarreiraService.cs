@@ -24,7 +24,8 @@ public sealed class AnaliseCarreiraService(
     IFonteEmprego fonteEmprego,
     IFonteInflacao fonteInflacao,
     IAvaliador<DadosCarreira> avaliador,
-    IFonteEducacao? fonteEducacao = null) : IAnaliseCarreiraService
+    IFonteEducacao? fonteEducacao = null,
+    IFonteMomento? fonteMomento = null) : IAnaliseCarreiraService
 {
     public async Task<ResultadoServico<AnaliseCarreiraResponse>> ObterAsync(
         string cboFamilia, AnaliseQuery query, CancellationToken ct = default)
@@ -61,11 +62,16 @@ public sealed class AnaliseCarreiraService(
         var totalBrasil = ehBrasil ? totalLocal : await fonteEmprego.ObterSerieTotalAsync(Localidade.Brasil, ct);
         var ipca = await fonteInflacao.ObterIpcaAnualAsync(ct);
         var formacao = fonteEducacao is null ? null : await fonteEducacao.ObterFormacaoAsync(cboFamilia, area, ct);
+        var momentoLocal = fonteMomento is null ? null : await fonteMomento.ObterOcupacaoAsync(cboFamilia, area, ct);
+        var momentoAcima = fonteMomento is null || acima is null ? null : await fonteMomento.ObterOcupacaoAsync(cboFamilia, acima, ct);
 
         var dados = new DadosCarreira(
             ocupacao, area, anos,
             local.Dados, superior?.Dados, brasil.Dados, totalLocal.Dados, totalBrasil.Dados, ipca.Dados,
-            local.Fonte, ipca.TemDados ? ipca.Fonte : null, formacao);
+            local.Fonte, ipca.TemDados ? ipca.Fonte : null, formacao)
+        {
+            MomentoLocal = momentoLocal, MomentoAcima = momentoAcima,
+        };
 
         var avaliacao = avaliador.Avaliar(dados);
         if (!avaliacao.DadosSuficientes)
@@ -81,6 +87,7 @@ public sealed class AnaliseCarreiraService(
         var fontes = new List<FonteDto> { local.ParaFonte(vinculos.Periodo) };
         if (ipca.TemDados) fontes.Add(ipca.ParaFonte(salario.Periodo));
         if (formacao is { TemDados: true }) fontes.Add(formacao.ParaFonte(formacao.Dados!.Ano.ToString()));
+        if (FonteDoMomento(avaliacao, momentoLocal, momentoAcima) is { } caged) fontes.Add(caged);
 
         return ResultadoServico<AnaliseCarreiraResponse>.Ok(new AnaliseCarreiraResponse(
             ocupacao.ParaDto(),
@@ -93,6 +100,13 @@ public sealed class AnaliseCarreiraService(
             [.. avaliacao.Avisos, .. AvisoPeriodo(query, ultimoAno)],
             Sugestao: null));
     }
+
+    /// <summary>A fonte do CAGED, quando o saldo dos últimos 12 meses entrou na análise.</summary>
+    internal static FonteDto? FonteDoMomento(Avaliacao avaliacao, params ResultadoFonte<MomentoEmprego>?[] momentos) =>
+        avaliacao.Indicadores.Any(i => i.Codigo == "saldo_12_meses")
+        && momentos.FirstOrDefault(m => m is { TemDados: true }) is { } m
+            ? m.ParaFonte(m.Dados!.Periodo)
+            : null;
 
     private static IEnumerable<string> AvisoPeriodo(AnaliseQuery query, int ultimoAno) =>
         query.AvisoPeriodo(ultimoAno) is { } aviso ? [aviso] : [];

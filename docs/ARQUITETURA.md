@@ -31,6 +31,7 @@ flowchart TB
     LM -.->|SDK oficial · Ia:Provedor=Anthropic| AN["API Anthropic<br/>claude-opus-5-5"]
     R --> PG[("PostgreSQL<br/>municipio_ref · ocupacao_ref · setor_ref<br/>cache_consulta<br/>formados_curso_uf · curso_publico")]
     INEP["Microdados INEP<br/>zip anual"] -->|comando importar-inep| PG
+    CAGED["Microdados Novo CAGED<br/>.7z mensais"] -->|comando importar-caged| PG
     CD --> PG
     CL -->|HTTPS + retry/timeout| EXT["APIs públicas<br/>DataViva · IBGE/SIDRA · BrasilAPI"]
 ```
@@ -245,6 +246,24 @@ erDiagram
         int concluintes
         int vagas
     }
+    caged_ocupacao {
+        varchar arquivo PK "ex.: CAGEDMOV202609"
+        int competencia PK "mês da movimentação, 202609"
+        varchar municipio PK "6 dígitos; 999999 = sem município"
+        varchar familia PK "família CBO, 4 dígitos (indexada com a competência)"
+        varchar uf "2 dígitos"
+        int admissoes
+        int desligamentos
+    }
+    caged_setor {
+        varchar arquivo PK
+        int competencia PK
+        varchar municipio PK
+        varchar classe PK "classe CNAE, 5 dígitos"
+        varchar uf
+        int admissoes
+        int desligamentos
+    }
 ```
 
 - `municipio_ref` (5.571 linhas), `ocupacao_ref` (2.694) e `setor_ref` (1.300 subclasses CNAE) são carregadas
@@ -254,6 +273,9 @@ erDiagram
 - `formados_curso_uf` (~6.300 linhas por ano) e `curso_publico` (~17.700) vêm do Censo da
   Educação Superior do INEP, importado por comando (veja "Como rodar"). Só guardam totais:
   o arquivo original tem 720 mil linhas e 453 MB.
+- `caged_ocupacao` e `caged_setor` vêm do Novo CAGED, importado por comando. Cada arquivo
+  mensal (CAGEDMOV, CAGEDFOR, CAGEDEXC) grava as suas linhas, e as consultas somam todas:
+  assim reimportar um arquivo só troca as linhas dele, e as exclusões entram com sinal negativo.
 - As migrations ficam em `Data/Migrations` e são aplicadas sozinhas em desenvolvimento.
 
 ### Cache em duas camadas
@@ -321,17 +343,17 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **481 testes**, que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **567 testes**, que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
 |---|---|---|
-| Models | 140 | Regras puras: validação de códigos (município, CBO, CNAE, CNPJ com dígito verificador), CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-paras (curso → ocupação, nome popular → CNAE), estados e regiões |
+| Models | 179 | Regras puras: validação de códigos (município, CBO, CNAE, CNPJ com dígito verificador), CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-paras (curso → ocupação, nome popular → CNAE), estados e regiões, período citado na pergunta, nomes populares de profissão, meses do CAGED |
 | DTOs | 19 | Validação das requisições (`DataAnnotations` e `IValidatableObject`) |
-| Integrations | 58 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitor dos microdados do INEP (amostras com linhas reais) |
-| Data | 31 | Busca por nome (municípios, ocupações e setores) e dados de formação com EF Core InMemory |
-| Services | 113 | Calculadora, tendência, avaliadores de carreira e de setor, importação do INEP e casos de uso com fontes falsas (NSubstitute) |
-| Agent | 85 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (carreira, negócio e CNPJ) |
+| Integrations | 69 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitores dos microdados do INEP e do CAGED (amostras com linhas reais) |
+| Data | 38 | Busca por nome (municípios, ocupações e setores), formação e saldo do CAGED com EF Core InMemory |
+| Services | 130 | Calculadora, tendência, momento atual (CAGED), avaliadores de carreira e de setor, importação do INEP e do CAGED (.7z de amostra) e casos de uso com fontes falsas (NSubstitute) |
+| Agent | 97 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (carreira, negócio e CNPJ) |
 | Api | 35 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON, chat e troca de provedor de IA |
 
 ```powershell
@@ -449,10 +471,29 @@ flowchart LR
 - O cliente da BrasilAPI nem desserializa o campo `qsa` (sócios). 404 e 400 viram "CNPJ não
   encontrado" (`SemDado`), não erro da fonte.
 
+## Momento atual: Novo CAGED (Fase 5)
+
+```mermaid
+flowchart LR
+    Z["12 meses × 3 arquivos .7z<br/>CAGEDMOV, FOR e EXC (~614 MB)"] -->|importar-caged| L["LeitorCaged<br/>soma por mês, cidade e<br/>família CBO / classe CNAE"]
+    L -->|"COPY binário"| T[("caged_ocupacao<br/>caged_setor")]
+    T --> F["FonteMomentoBanco<br/>(IFonteMomento)<br/>últimos 12 meses"]
+    F --> A["MomentoAtual<br/>saldo em % dos empregos da RAIS<br/>alerta se contraria a tendência"]
+    A --> C["AvaliadorCarreira"]
+    A --> S["AvaliadorSetor"]
+```
+
+- Como o INEP, os microdados são arquivos, não uma API: não há cliente HTTP nem cache.
+  O importador lê o `.txt` de dentro do `.7z` com a biblioteca SharpCompress, sem extrair.
+- No PostgreSQL a gravação usa `COPY` binário do Npgsql (centenas de milhares de linhas por
+  arquivo); no provedor em memória dos testes, o `AddRange` do EF Core.
+- `MomentoAtual` é compartilhado pelos dois avaliadores e não dá pontos. Ele usa o CAGED da
+  mesma área da tendência (a área de cima quando o lugar tem poucos empregos), para o alerta
+  comparar coisas iguais.
+
 ### Próximos passos da arquitetura
 
 - Teto diário de gasto com IA (tabela `uso_ia`).
-- CAGED (Fase 5) entra como nova interface em `Integrations/`, com cache pelo mesmo decorator.
 
 ## Como rodar
 
@@ -473,6 +514,14 @@ de um ano importado, a análise mostra também a evolução dos formados:
 
 ```powershell
 dotnet run --project src/Chatbot.Api -- importar-inep "C:\Downloads\microdados_censo_da_educacao_superior_2024.zip"
+```
+
+Para o momento atual (Fase 5), baixe os arquivos `CAGEDMOV`, `CAGEDFOR` e `CAGEDEXC` dos últimos
+12 meses no FTP do PDET (`ftp.mtps.gov.br/pdet/microdados/NOVO CAGED/<ano>/<ano><mês>/`), deixe
+os `.7z` numa pasta e importe a pasta inteira (~4 min para 36 arquivos):
+
+```powershell
+dotnet run --project src/Chatbot.Api -- importar-caged "C:\dados\caged"
 ```
 
 Depois, abra **http://localhost:5029/swagger**. Na primeira execução a API cria as

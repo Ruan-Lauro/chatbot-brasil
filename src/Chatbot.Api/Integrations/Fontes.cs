@@ -58,6 +58,13 @@ public interface IFonteMunicipios
     Task<ResultadoFonte<IReadOnlyList<Municipio>>> ListarMunicipiosAsync(CancellationToken ct = default);
 }
 
+/// <summary>Momento atual do emprego: admissões e desligamentos dos últimos 12 meses (Novo CAGED, importado para o banco).</summary>
+public interface IFonteMomento
+{
+    Task<ResultadoFonte<MomentoEmprego>> ObterOcupacaoAsync(string cboFamilia, Localidade area, CancellationToken ct = default);
+    Task<ResultadoFonte<MomentoEmprego>> ObterSetorAsync(string cnaeClasse, Localidade area, CancellationToken ct = default);
+}
+
 /// <summary>Formação superior na área (Censo da Educação Superior / INEP, importado para o banco).</summary>
 public interface IFonteEducacao
 {
