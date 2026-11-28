@@ -159,4 +159,35 @@ public class DataVivaClientTests
         Assert.Equal("4211", caixa.CboFamilia);
         Assert.Equal("Caixas e bilheteiros (exceto caixa de banco)", caixa.NomeFamilia);
     }
+
+    // ---- Fase 4: setores (CNAE) ----
+
+    [Fact]
+    public async Task Pede_a_serie_do_setor_pela_classe_CNAE()
+    {
+        var http = HttpFalso.ComArquivo("dataviva_rais_evolucao_jf_47211.txt");
+
+        var resultado = await Criar(http).ObterSerieSetorAsync("47211", JuizDeFora);
+
+        var url = Assert.Single(http.UrlsChamadas);
+        Assert.Contains("nivel=municipio&loc=313670", url);
+        Assert.Contains("cnae=47211", url);
+        Assert.Contains("group_by=cnae", url);
+        Assert.Equal(new PontoSerie(2025, 1950), resultado.Dados!.Vinculos.Ultimo);
+    }
+
+    [Fact]
+    public async Task Catalogo_de_setores_traz_uma_linha_por_subclasse()
+    {
+        var http = HttpFalso.ComArquivo("dataviva_setores_amostra.json");
+
+        var resultado = await Criar(http).ListarSetoresAsync();
+
+        Assert.Contains("metadados_cnae_classe/traducao/pt", Assert.Single(http.UrlsChamadas));
+        var padaria = resultado.Dados!.Single(s => s.CodigoSubclasse == "4721102");
+        Assert.Equal("47211", padaria.CnaeClasse);
+        Assert.Equal("G", padaria.Secao);
+        Assert.Contains("Padaria", padaria.NomeSubclasse);
+        Assert.StartsWith("Comércio varejista de produtos de padaria", padaria.NomeClasse);
+    }
 }

@@ -82,6 +82,8 @@ public sealed class FonteEducacaoBanco(AppDbContext db, TimeProvider relogio) : 
             .ToDictionaryAsync(m => m.CodigoIbge, m => m.Nome, ct);
         var principais = codigosPrincipais.Where(nomes.ContainsKey).Select(c => nomes[c]).ToList();
 
+        var historico = anos.Count < 2 ? null : await HistoricoAsync(cboFamilia, ufs, ct);
+
         return ResultadoFonte<DadosFormacao>.Sucesso(new DadosFormacao(
             ano,
             cursos,
@@ -89,7 +91,21 @@ public sealed class FonteEducacaoBanco(AppDbContext db, TimeProvider relogio) : 
             formados.Sum(f => f.Concluintes),
             naCidade,
             presenciais.Select(c => c.CodigoMunicipio).Distinct().Count(),
-            principais), fonte, agora);
+            principais) { HistoricoArea = historico }, fonte, agora);
+    }
+
+    /// <summary>Formados por ano na área (estados da área, ou o Brasil), em todos os anos importados.</summary>
+    private async Task<SerieTemporal?> HistoricoAsync(string cboFamilia, List<string>? ufs, CancellationToken ct)
+    {
+        var consulta = db.FormadosCursos.AsNoTracking();
+        if (ufs is not null) consulta = consulta.Where(f => ufs.Contains(f.Uf));
+        var linhas = await consulta.Select(f => new { f.Ano, f.Cine, f.Concluintes }).ToListAsync(ct);
+        var pontos = linhas
+            .Where(f => CursosDaOcupacao.Pertence(cboFamilia, f.Cine))
+            .GroupBy(f => f.Ano)
+            .Select(g => new PontoSerie(g.Key, g.Sum(f => f.Concluintes)))
+            .ToList();
+        return pontos.Count < 2 ? null : new SerieTemporal("Formados por ano", "pessoas", pontos);
     }
 
     /// <summary>

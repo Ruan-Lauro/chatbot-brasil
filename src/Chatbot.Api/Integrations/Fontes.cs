@@ -10,12 +10,33 @@ public interface IFonteEmprego
 {
     Task<ResultadoFonte<SerieEmprego>> ObterSerieOcupacaoAsync(string cboFamilia, Localidade local, CancellationToken ct = default);
     Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Localidade local, CancellationToken ct = default);
+
+    /// <summary>Emprego formal de um setor (classe CNAE de 5 dígitos) no lugar.</summary>
+    Task<ResultadoFonte<SerieEmprego>> ObterSerieSetorAsync(string cnaeClasse, Localidade local, CancellationToken ct = default);
 }
 
-/// <summary>Dados demográficos do município.</summary>
+/// <summary>População estimada da cidade, do estado, da região ou do Brasil.</summary>
 public interface IFonteDemografia
 {
-    Task<ResultadoFonte<SerieTemporal>> ObterPopulacaoAsync(Municipio municipio, CancellationToken ct = default);
+    Task<ResultadoFonte<SerieTemporal>> ObterPopulacaoAsync(Localidade local, CancellationToken ct = default);
+}
+
+/// <summary>Produto Interno Bruto (em reais) do lugar, para medir a renda local.</summary>
+public interface IFonteRenda
+{
+    Task<ResultadoFonte<SerieTemporal>> ObterPibAsync(Localidade local, CancellationToken ct = default);
+}
+
+/// <summary>Catálogo de setores (CNAE), usado para carregar a busca por nome ("padaria" → 47211).</summary>
+public interface IFonteSetores
+{
+    Task<ResultadoFonte<IReadOnlyList<SetorCatalogo>>> ListarSetoresAsync(CancellationToken ct = default);
+}
+
+/// <summary>Dados cadastrais públicos de um CNPJ (sem os sócios).</summary>
+public interface IFonteEmpresas
+{
+    Task<ResultadoFonte<Empresa>> ObterEmpresaAsync(string cnpj, CancellationToken ct = default);
 }
 
 /// <summary>Índice de preços para corrigir salários pela inflação.</summary>

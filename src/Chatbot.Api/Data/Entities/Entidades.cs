@@ -20,6 +20,18 @@ public class OcupacaoRef
     public string NomeFamiliaNormalizado { get; set; } = "";
 }
 
+/// <summary>Tabela setor_ref: catálogo CNAE (subclasse de 7 dígitos → classe de 5).</summary>
+public class SetorRef
+{
+    public string CodigoSubclasse { get; set; } = "";
+    public string NomeSubclasse { get; set; } = "";
+    public string NomeSubclasseNormalizado { get; set; } = "";
+    public string CnaeClasse { get; set; } = "";
+    public string NomeClasse { get; set; } = "";
+    public string NomeClasseNormalizado { get; set; } = "";
+    public string Secao { get; set; } = "";
+}
+
 /// <summary>Tabela cache_consulta: respostas das APIs externas guardadas em JSON.</summary>
 public class CacheConsulta
 {

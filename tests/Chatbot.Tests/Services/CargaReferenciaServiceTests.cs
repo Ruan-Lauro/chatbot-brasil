@@ -64,4 +64,21 @@ public class CargaReferenciaServiceTests
 
         Assert.Equal((0, 1), await _repositorio.ContarAsync());
     }
+
+    [Fact]
+    public async Task Carrega_os_setores_CNAE_quando_a_tabela_esta_vazia()
+    {
+        FontesRespondem();
+        var setores = Substitute.For<IFonteSetores>();
+        setores.ListarSetoresAsync(Arg.Any<CancellationToken>()).Returns(
+            ResultadoFonte<IReadOnlyList<SetorCatalogo>>.Sucesso(
+                [new SetorCatalogo("9602501", "Cabeleireiros", "96025", "Cabeleireiros e outras atividades", "S")], "DataViva", Agora));
+        var carga = new CargaReferenciaService(_repositorio, _municipios, _ocupacoes, NullLogger<CargaReferenciaService>.Instance, setores);
+
+        await carga.GarantirCargaAsync();
+        await carga.GarantirCargaAsync();
+
+        Assert.Equal(1, await _repositorio.ContarSetoresAsync());
+        await setores.Received(1).ListarSetoresAsync(Arg.Any<CancellationToken>());
+    }
 }

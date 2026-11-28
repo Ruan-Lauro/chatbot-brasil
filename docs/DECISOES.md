@@ -565,3 +565,48 @@ teste com a IA real.
   não vai para a IA, e o prompt diz que "onde estudar de graça" não muda o mercado.
 
 **Testes:** 352 passando. Os casos reais anteriores (Juiz de Fora, Picos…) mantiveram o veredito.
+
+## 17. Censos de 2019 a 2023 e evolução dos formados (27/11/2026)
+
+**Pedido:** importar os Censos da Educação Superior de 2019 a 2023 (antes só havia 2024).
+
+**Decisões:**
+- O importador aceita os formatos antigos: arquivo `MICRODADOS_CADASTRO_IES` (até 2021) e
+  coluna `CO_CINE_ROTULO2` (2020). Os totais importados batem com a soma direta dos CSVs.
+- A CINE foi revisada em 2024 (14 códigos de computação mudaram). Os anos antigos são
+  gravados com o código de 2024 (`CursosDaOcupacao.CodigoAtual`), para o de-para continuar
+  único e a série ser comparável.
+- Novo indicador `variacao_formados`: formados do primeiro ao último Censo na área,
+  comparados com os empregos formais da mesma área nos mesmos anos. **Sem pontos**, para não
+  contar a concorrência duas vezes; os vereditos reais não mudaram. Se os empregos têm um
+  salto no período, a frase não tira conclusão.
+
+**Não testado:** a redação da IA local com a frase nova (o Ollama estava fechado).
+
+**Testes:** 368 passando.
+
+## 18. Registro da Fase 4 — Negócio e CNPJ (27/11/2026)
+
+**Decisões:**
+- Setor no nível de **classe CNAE (5 dígitos)**, o nível da RAIS no DataViva. O catálogo
+  (subclasses de 7 dígitos) vai para a tabela `setor_ref`, carregada na primeira execução.
+- Busca: subclasses e classes por texto normalizado, plural simples ("padarias" → "padaria")
+  e uma lista de nomes populares (`NomesDeNegocio`), porque a CNAE não usa "farmácia",
+  "academia" nem "pet shop".
+- `AvaliadorSetor` separa quem vende para o morador (comércio e serviços: habitantes por
+  emprego e PIB por habitante) de quem vende para fora (indústria, agro: concentração). Tudo
+  comparado com o Brasil, nunca por limite fixo. Verde a partir de 2 pontos (máximo 4).
+- `TendenciaEmprego` e `ResolucaoArea` saíram da carreira para serem usadas pelas duas
+  análises (sem mudar nenhum resultado: os testes da carreira continuaram passando).
+- CNPJ: validado com os dígitos verificadores antes de chamar a Receita (400 se inválido);
+  404/400 da BrasilAPI viram "não encontrado"; cache de 7 dias. O cliente não lê os sócios
+  (`qsa`) nem contatos. A BrasilAPI limita clientes sem identificação: o cliente manda um
+  User-Agent genérico do projeto.
+- O chat ganhou o campo `setor` na extração e um prompt de redação próprio para negócio.
+  CNPJ escrito na pergunta é achado pelo código (não pela IA) e força a intenção "negócio".
+- Comparação "1,6% mais que a média do Brasil (1,6%)" virou "igual à média do Brasil"
+  quando os números arredondados são iguais (vale também para a carreira).
+
+**Não testado:** o chat de negócio com a IA real (o Ollama estava fechado); só com IA falsa.
+
+**Testes:** 481 passando.

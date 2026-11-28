@@ -45,7 +45,9 @@ public sealed record EntendimentoDto(
     string? CodigoMunicipio,
     int Anos,
     string? Local = null,               // onde a análise foi feita: cidade, estado, região ou "Brasil"
-    string? NivelLocal = null);         // "municipio" | "estado" | "regiao" | "brasil"
+    string? NivelLocal = null,          // "municipio" | "estado" | "regiao" | "brasil"
+    string? Setor = null,               // negócio: nome da classe CNAE
+    string? CnaeClasse = null);
 
 public sealed record ChatResponse(
     string Resposta,                    // texto em linguagem simples
@@ -69,6 +71,47 @@ public sealed record AnaliseCarreiraResponse(
     IReadOnlyList<FonteDto> Fontes,
     IReadOnlyList<string> Avisos,
     SugestaoDto? Sugestao);
+
+/// <summary>Setor econômico (classe CNAE de 5 dígitos).</summary>
+/// <param name="Secao">Letra da seção CNAE (G = comércio, C = indústria…).</param>
+public sealed record SetorDto(string CnaeClasse, string Nome, string Secao);
+
+/// <summary>Resultado da busca de setor: a classe CNAE e o nome de subclasse que casou com o texto.</summary>
+public sealed record SetorBuscaDto(string CnaeClasse, string Nome, string TituloEncontrado);
+
+/// <summary>"Vale a pena abrir um negócio desse setor nesse lugar?"</summary>
+public sealed record AnaliseSetorResponse(
+    SetorDto Setor,
+    LocalDto Local,
+    bool DadosSuficientes,
+    VereditoDto? Veredito,
+    IReadOnlyList<IndicadorDto> Indicadores,
+    IReadOnlyList<SerieDto> Series,
+    IReadOnlyList<FonteDto> Fontes,
+    IReadOnlyList<string> Avisos,
+    SugestaoDto? Sugestao);
+
+/// <summary>
+/// Dados públicos do CNPJ usados na análise. Sem sócios (LGPD) e sem contatos: não ajudam a
+/// analisar o mercado.
+/// </summary>
+public sealed record EmpresaDto(
+    string Cnpj,                        // com máscara: 00.000.000/0001-91
+    string RazaoSocial,
+    string? NomeFantasia,
+    string Situacao,                    // "ATIVA", "BAIXADA"…
+    string CnaeSubclasse,
+    string Atividade,
+    string Municipio,
+    string Uf,
+    string? Porte,
+    DateOnly? Abertura);
+
+/// <summary>A empresa e a análise do mercado do setor dela, na cidade onde está.</summary>
+public sealed record AnaliseEmpresaResponse(
+    EmpresaDto Empresa,
+    AnaliseSetorResponse Mercado,
+    IReadOnlyList<string> Avisos);
 
 public sealed record FonteDto(
     string Nome,

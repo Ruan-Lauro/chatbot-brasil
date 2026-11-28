@@ -33,7 +33,7 @@ public sealed class AnaliseCarreiraService(
         if (ocupacao is null)
             return ResultadoServico<AnaliseCarreiraResponse>.NaoEncontrado($"Não existe família CBO {cboFamilia}.");
 
-        var (area, erro) = await ResolverAreaAsync(query, ct);
+        var (area, erro) = await ResolucaoArea.ResolverAsync(repositorio, query, ct);
         if (area is null)
             return ResultadoServico<AnaliseCarreiraResponse>.NaoEncontrado(erro!);
 
@@ -88,32 +88,6 @@ public sealed class AnaliseCarreiraService(
             fontes,
             avaliacao.Avisos,
             Sugestao: null));
-    }
-
-    /// <summary>Município pelo código IBGE, estado pela sigla/nome, região pelo nome; sem nada, o Brasil.</summary>
-    private async Task<(Localidade? Area, string? Erro)> ResolverAreaAsync(AnaliseQuery query, CancellationToken ct)
-    {
-        if (!string.IsNullOrWhiteSpace(query.Municipio))
-        {
-            var municipio = await repositorio.ObterMunicipioAsync(query.Municipio, ct);
-            return municipio is null ? (null, $"Não existe município com código IBGE {query.Municipio}.") : (municipio, null);
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.Uf))
-        {
-            var estado = Geografia.Estado(query.Uf);
-            return estado is null ? (null, $"Não existe o estado \"{query.Uf}\".") : (estado.Localidade, null);
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.Regiao))
-        {
-            var regiao = Geografia.Regiao(query.Regiao);
-            return regiao is null
-                ? (null, $"Não existe a região \"{query.Regiao}\". Use norte, nordeste, sudeste, sul ou centro-oeste.")
-                : (regiao.Localidade, null);
-        }
-
-        return (Localidade.Brasil, null);
     }
 
     private static AnaliseCarreiraResponse SemDados(Ocupacao ocupacao, Localidade area, string motivo) => new(

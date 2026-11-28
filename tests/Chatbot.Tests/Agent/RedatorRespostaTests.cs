@@ -53,4 +53,43 @@ public class RedatorRespostaTests
         Assert.DoesNotContain("11,7", fatos);
         Assert.Contains("Brasil inteiro", fatos);
     }
+
+    // ---- Fase 4: negócio ----
+
+    private static AnaliseSetorResponse Setor() => new(
+        new SetorDto("47211", "Comércio varejista de produtos de padaria", "G"),
+        new LocalDto("municipio", "3136702", "Juiz de Fora (MG)"),
+        true,
+        new VereditoDto("amarelo", "Depende", 0, "alta",
+            ["Em Juiz de Fora (MG) há 291 habitantes para cada emprego formal no setor; no Brasil, 756."]),
+        [new IndicadorDto("pib_per_capita_brasil", "PIB por habitante no Brasil", 51478m, "R$", "ok", null, "IBGE")],
+        [], [], [], null);
+
+    [Fact]
+    public void Fatos_de_negocio_trazem_setor_lugar_e_motivos()
+    {
+        var fatos = RedatorResposta.MontarFatos(Setor());
+
+        Assert.Contains("Setor: Comércio varejista de produtos de padaria. Cidade: Juiz de Fora (MG).", fatos);
+        Assert.Contains("Veredito do mercado: Depende", fatos);
+        Assert.Contains("- PIB por habitante no Brasil: R$ 51.478", fatos);
+        Assert.DoesNotContain("Empresa", fatos);
+    }
+
+    [Fact]
+    public void Fatos_com_CNPJ_dizem_que_a_analise_e_do_setor_e_nao_da_empresa()
+    {
+        var empresa = new EmpresaDto("11.222.333/0001-81", "PADARIA EXEMPLO LTDA", null, "ATIVA", "4721102",
+            "Padaria e confeitaria", "JUIZ DE FORA", "MG", null, null);
+
+        var fatos = RedatorResposta.MontarFatos(Setor(), empresa);
+
+        Assert.StartsWith("Empresa citada: PADARIA EXEMPLO LTDA", fatos);
+        Assert.Contains("não da empresa", fatos);
+    }
+
+    [Fact]
+    public void Texto_padrao_de_negocio_fala_do_mercado() =>
+        Assert.StartsWith("Mercado de comércio varejista de produtos de padaria em Juiz de Fora (MG): Depende",
+            RedatorResposta.TextoPadrao(Setor()));
 }

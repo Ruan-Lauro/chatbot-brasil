@@ -258,6 +258,80 @@ public class AvaliadorCarreiraTests
     private static DadosCarreira ComFormacao(ResultadoFonte<DadosFormacao>? formacao) =>
         Cenario() with { Ocupacao = Enfermeiros, Formacao = formacao };
 
+    /// <summary>Formados no estado ano a ano, de 2020 a 2024.</summary>
+    private static ResultadoFonte<DadosFormacao> FormacaoComHistorico(decimal em2020, decimal em2024)
+    {
+        var historico = new SerieTemporal("Formados", "pessoas",
+            [new PontoSerie(2020, em2020), new PontoSerie(2022, (em2020 + em2024) / 2), new PontoSerie(2024, em2024)]);
+        return ResultadoFonte<DadosFormacao>.Sucesso(
+            new DadosFormacao(2024, ["Enfermagem"], em2024, 50000, [], 3) { HistoricoArea = historico },
+            "INEP", DateTimeOffset.UnixEpoch);
+    }
+
+    [Fact]
+    public void Formados_crescendo_mais_que_os_empregos_avisa_que_a_concorrencia_tende_a_aumentar()
+    {
+        // Formados +50% de 2020 a 2024; empregos do estado +17% (4% ao ano)
+        var avaliacao = _avaliador.Avaliar(ComFormacao(FormacaoComHistorico(2000, 3000)));
+
+        var evolucao = Ind(avaliacao, "variacao_formados");
+        Assert.Equal(50.0m, evolucao.Valor);
+        Assert.Null(evolucao.Pontos); // informativo: não muda o veredito
+        Assert.Contains("2020", evolucao.Interpretacao);
+        Assert.Contains("tende a aumentar", evolucao.Interpretacao);
+        Assert.Contains(avaliacao.Veredito!.Motivos, m => m.Contains("tende a aumentar"));
+    }
+
+    [Fact]
+    public void Formados_estaveis_com_empregos_crescendo_avisa_que_a_concorrencia_tende_a_diminuir()
+    {
+        var avaliacao = _avaliador.Avaliar(ComFormacao(FormacaoComHistorico(2000, 2000)));
+
+        Assert.Contains("tende a diminuir", Ind(avaliacao, "variacao_formados").Interpretacao);
+    }
+
+    [Fact]
+    public void Formados_e_empregos_no_mesmo_ritmo()
+    {
+        var avaliacao = _avaliador.Avaliar(ComFormacao(FormacaoComHistorico(2000, 2400)));
+
+        Assert.Contains("mesmo ritmo", Ind(avaliacao, "variacao_formados").Interpretacao);
+    }
+
+    [Fact]
+    public void Salto_nos_empregos_impede_concluir_sobre_a_concorrencia()
+    {
+        // Empregos do estado quase dobram em 2023: a comparação com os formados não vale.
+        var vinculos = new SerieTemporal("Empregos formais", "x",
+            [new PontoSerie(2020, 100000), new PontoSerie(2021, 101000), new PontoSerie(2022, 102000),
+             new PontoSerie(2023, 200000), new PontoSerie(2024, 202000), new PontoSerie(2025, 204000)]);
+        var estado = new SerieEmprego(vinculos, Crescendo(3000, 0.05, "Salário médio mensal"));
+        var dados = Cenario(estado: estado) with { Ocupacao = Enfermeiros, Formacao = FormacaoComHistorico(2000, 2000) };
+
+        var frase = Ind(_avaliador.Avaliar(dados), "variacao_formados").Interpretacao!;
+
+        Assert.Contains("salto", frase);
+        Assert.Contains("2023", frase);
+        Assert.DoesNotContain("tende a", frase);
+    }
+
+    [Fact]
+    public void Sem_historico_de_formados_nao_ha_indicador_de_evolucao()
+    {
+        var avaliacao = _avaliador.Avaliar(ComFormacao(Formacao(2000)));
+
+        Assert.DoesNotContain(avaliacao.Indicadores, i => i.Codigo == "variacao_formados");
+    }
+
+    [Fact]
+    public void Indicador_de_evolucao_dos_formados_nao_conta_na_confianca()
+    {
+        var avaliacao = _avaliador.Avaliar(ComFormacao(FormacaoComHistorico(2000, 3000)));
+
+        Assert.Equal(Confianca.Alta, avaliacao.Veredito!.Confianca);
+        Assert.Equal(_avaliador.Avaliar(ComFormacao(Formacao(3000))).Veredito!.Pontos, avaliacao.Veredito.Pontos);
+    }
+
     [Fact]
     public void Poucos_formados_para_as_vagas_do_estado_soma_ponto()
     {

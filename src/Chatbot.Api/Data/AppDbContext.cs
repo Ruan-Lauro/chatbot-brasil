@@ -7,6 +7,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 {
     public DbSet<MunicipioRef> Municipios => Set<MunicipioRef>();
     public DbSet<OcupacaoRef> Ocupacoes => Set<OcupacaoRef>();
+    public DbSet<SetorRef> Setores => Set<SetorRef>();
     public DbSet<CacheConsulta> CacheConsultas => Set<CacheConsulta>();
     public DbSet<FormadosCursoUf> FormadosCursos => Set<FormadosCursoUf>();
     public DbSet<CursoPublicoRef> CursosPublicos => Set<CursoPublicoRef>();
@@ -35,6 +36,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(o => o.NomeFamilia).HasColumnName("nome_familia").HasMaxLength(200);
             e.Property(o => o.NomeFamiliaNormalizado).HasColumnName("nome_familia_normalizado").HasMaxLength(200);
             e.HasIndex(o => o.CboFamilia);
+        });
+
+        modelBuilder.Entity<SetorRef>(e =>
+        {
+            e.ToTable("setor_ref");
+            e.HasKey(s => s.CodigoSubclasse);
+            e.Property(s => s.CodigoSubclasse).HasColumnName("codigo_subclasse").HasMaxLength(7);
+            e.Property(s => s.NomeSubclasse).HasColumnName("nome_subclasse").HasMaxLength(300);
+            e.Property(s => s.NomeSubclasseNormalizado).HasColumnName("nome_subclasse_normalizado").HasMaxLength(300);
+            e.Property(s => s.CnaeClasse).HasColumnName("cnae_classe").HasMaxLength(5);
+            e.Property(s => s.NomeClasse).HasColumnName("nome_classe").HasMaxLength(300);
+            e.Property(s => s.NomeClasseNormalizado).HasColumnName("nome_classe_normalizado").HasMaxLength(300);
+            e.Property(s => s.Secao).HasColumnName("secao").HasMaxLength(1);
+            e.HasIndex(s => s.CnaeClasse);
         });
 
         modelBuilder.Entity<CacheConsulta>(e =>

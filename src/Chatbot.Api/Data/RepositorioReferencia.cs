@@ -7,6 +7,9 @@ namespace Chatbot.Api.Data;
 /// <summary>Família CBO encontrada na busca, com o título de ocupação que casou com o termo.</summary>
 public sealed record OcupacaoEncontrada(Ocupacao Familia, string TituloEncontrado);
 
+/// <summary>Setor (classe CNAE) encontrado na busca, com o nome de subclasse que casou com o termo.</summary>
+public sealed record SetorEncontrado(Setor Setor, string TituloEncontrado);
+
 /// <summary>Tabelas de referência (municípios e ocupações) usadas para transformar nome em código.</summary>
 public interface IRepositorioReferencia
 {
@@ -17,6 +20,10 @@ public interface IRepositorioReferencia
     Task SalvarMunicipiosAsync(IEnumerable<Municipio> municipios, CancellationToken ct = default);
     Task SalvarOcupacoesAsync(IEnumerable<OcupacaoCatalogo> ocupacoes, CancellationToken ct = default);
     Task<(int Municipios, int Ocupacoes)> ContarAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<SetorEncontrado>> BuscarSetoresAsync(string termo, int limite, CancellationToken ct = default);
+    Task<Setor?> ObterSetorAsync(string cnaeClasse, CancellationToken ct = default);
+    Task SalvarSetoresAsync(IEnumerable<SetorCatalogo> setores, CancellationToken ct = default);
+    Task<int> ContarSetoresAsync(CancellationToken ct = default);
 }
 
 public sealed class RepositorioReferencia(AppDbContext db) : IRepositorioReferencia
@@ -108,6 +115,68 @@ public sealed class RepositorioReferencia(AppDbContext db) : IRepositorioReferen
 
     public async Task<(int Municipios, int Ocupacoes)> ContarAsync(CancellationToken ct = default) =>
         (await db.Municipios.CountAsync(ct), await db.Ocupacoes.CountAsync(ct));
+
+    public async Task<IReadOnlyList<SetorEncontrado>> BuscarSetoresAsync(string termo, int limite, CancellationToken ct = default)
+    {
+        // "padarias" → "padaria": os nomes da CNAE estão no singular.
+        var termos = TextoBusca.Termos(termo).Select(NomesDeNegocio.Singular).ToList();
+        if (termos.Count == 0) return [];
+
+        var consulta = db.Setores.AsNoTracking();
+        foreach (var t in termos)
+            consulta = consulta.Where(s => s.NomeSubclasseNormalizado.Contains(t) || s.NomeClasseNormalizado.Contains(t));
+
+        var linhas = await consulta.Take(MaximoLinhasOcupacao).ToListAsync(ct);
+        var normalizado = string.Join(' ', termos);
+
+        // Nome popular ("farmácia", "academia") que a CNAE escreve de outro jeito: vem primeiro.
+        var popular = NomesDeNegocio.Classe(termo) is { } classe
+            ? await db.Setores.AsNoTracking().FirstOrDefaultAsync(s => s.CnaeClasse == classe, ct)
+            : null;
+        if (popular is not null)
+        {
+            linhas.RemoveAll(s => s.CnaeClasse == popular.CnaeClasse);
+            linhas.Insert(0, popular);
+        }
+
+        // Várias subclasses pertencem à mesma classe: fica a que casou melhor com o termo.
+        return linhas
+            .Select(s => (Linha: s, Nota: s.CnaeClasse == popular?.CnaeClasse ? -1
+                : s.NomeSubclasseNormalizado.StartsWith(normalizado) ? 0
+                : termos.All(s.NomeSubclasseNormalizado.Contains) ? 1 : 2))
+            .GroupBy(x => x.Linha.CnaeClasse)
+            .Select(g => g.OrderBy(x => x.Nota).ThenBy(x => x.Linha.NomeSubclasse.Length).First())
+            .OrderBy(x => x.Nota)
+            .ThenBy(x => x.Linha.NomeSubclasse.Length)
+            .Take(limite)
+            .Select(x => new SetorEncontrado(ParaModelo(x.Linha), x.Linha.NomeSubclasse))
+            .ToList();
+    }
+
+    public async Task<Setor?> ObterSetorAsync(string cnaeClasse, CancellationToken ct = default)
+    {
+        var linha = await db.Setores.AsNoTracking().FirstOrDefaultAsync(s => s.CnaeClasse == cnaeClasse, ct);
+        return linha is null ? null : ParaModelo(linha);
+    }
+
+    public async Task SalvarSetoresAsync(IEnumerable<SetorCatalogo> setores, CancellationToken ct = default)
+    {
+        db.Setores.AddRange(setores.DistinctBy(s => s.CodigoSubclasse).Select(s => new SetorRef
+        {
+            CodigoSubclasse = s.CodigoSubclasse,
+            NomeSubclasse = s.NomeSubclasse,
+            NomeSubclasseNormalizado = TextoBusca.Normalizar(s.NomeSubclasse),
+            CnaeClasse = s.CnaeClasse,
+            NomeClasse = s.NomeClasse,
+            NomeClasseNormalizado = TextoBusca.Normalizar(s.NomeClasse),
+            Secao = s.Secao,
+        }));
+        await db.SaveChangesAsync(ct);
+    }
+
+    public Task<int> ContarSetoresAsync(CancellationToken ct = default) => db.Setores.CountAsync(ct);
+
+    private static Setor ParaModelo(SetorRef s) => new(s.CnaeClasse, s.NomeClasse, s.Secao);
 
     private static Municipio ParaModelo(MunicipioRef m) => new(m.CodigoIbge, m.Nome, m.Uf);
 

@@ -10,20 +10,50 @@ namespace Chatbot.Api.Integrations.Sidra;
 /// Tabela 6579 = estimativa de população residente; variável 9324.
 /// </summary>
 public sealed class SidraClient(HttpClient http, TimeProvider relogio, ILogger<SidraClient>? logger = null)
-    : ClienteHttpBase(http, relogio, (ILogger?)logger ?? NullLogger.Instance), IFonteDemografia, IFonteInflacao
+    : ClienteHttpBase(http, relogio, (ILogger?)logger ?? NullLogger.Instance), IFonteDemografia, IFonteInflacao, IFonteRenda
 {
     public const string NomeFonte = "IBGE – estimativa de população (SIDRA, tabela 6579)";
     public const string NomeFonteIpca = "IBGE – IPCA (SIDRA, tabela 1737)";
+    public const string NomeFontePib = "IBGE – PIB dos municípios (SIDRA, tabela 5938)";
     private const int AnosDeHistorico = 20;
     private const int MesesDeIpca = 300; // 25 anos: cobre toda a RAIS do DataViva (desde 2006)
 
     protected override string Fonte => NomeFonte;
 
-    public Task<ResultadoFonte<SerieTemporal>> ObterPopulacaoAsync(Municipio municipio, CancellationToken ct = default) =>
+    public Task<ResultadoFonte<SerieTemporal>> ObterPopulacaoAsync(Localidade local, CancellationToken ct = default) =>
         ConsultarAsync(
-            $"api/v3/agregados/6579/periodos/-{AnosDeHistorico}/variaveis/9324?localidades=N6[{municipio.CodigoIbge}]",
+            $"api/v3/agregados/6579/periodos/-{AnosDeHistorico}/variaveis/9324?localidades={Nivel(local)}",
             ConverterPopulacao,
             ct);
+
+    /// <summary>Tabela 5938, variável 37: PIB a preços correntes, em mil reais (vira reais).</summary>
+    public Task<ResultadoFonte<SerieTemporal>> ObterPibAsync(Localidade local, CancellationToken ct = default) =>
+        ConsultarAsync(
+            $"api/v3/agregados/5938/periodos/-{AnosDeHistorico}/variaveis/37?localidades={Nivel(local)}",
+            ConverterPib,
+            ct,
+            NomeFontePib);
+
+    /// <summary>Níveis territoriais do IBGE: N6 município, N3 estado, N2 região, N1 Brasil.</summary>
+    private static string Nivel(Localidade local) => local.Nivel switch
+    {
+        Models.Enums.NivelLocalidade.Municipio => $"N6[{local.Codigo}]",
+        Models.Enums.NivelLocalidade.Estado => $"N3[{local.Codigo}]",
+        Models.Enums.NivelLocalidade.Regiao => $"N2[{local.Codigo}]",
+        _ => "N1[all]",
+    };
+
+    private ResultadoFonte<SerieTemporal> ConverterPib(string corpo)
+    {
+        var pontos = LerValores(corpo)
+            .Where(v => v.Periodo.Length == 4)
+            .Select(v => new PontoSerie(int.Parse(v.Periodo), v.Valor * 1000))
+            .ToList();
+
+        return pontos.Count == 0
+            ? SemDado<SerieTemporal>("O IBGE não tem o PIB desse lugar.", NomeFontePib)
+            : Sucesso(new SerieTemporal("PIB a preços correntes", "R$", pontos), NomeFontePib);
+    }
 
     public Task<ResultadoFonte<SerieTemporal>> ObterIpcaAnualAsync(CancellationToken ct = default) =>
         ConsultarAsync(
@@ -40,7 +70,7 @@ public sealed class SidraClient(HttpClient http, TimeProvider relogio, ILogger<S
             .ToList();
 
         return pontos.Count == 0
-            ? SemDado<SerieTemporal>("O IBGE não tem estimativa de população para esse município.")
+            ? SemDado<SerieTemporal>("O IBGE não tem estimativa de população para esse lugar.")
             : Sucesso(new SerieTemporal("População estimada", "pessoas", pontos));
     }
 

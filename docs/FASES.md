@@ -20,8 +20,8 @@ números e admitindo quando não há dados suficientes.
 | 1 | Cérebro | Veredito calculado por regras, sem IA | ✅ Concluída |
 | 2 | Agente | Chat: a IA entende a pergunta e explica o veredito | ✅ Concluída (IA local) |
 | 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | 🟡 Implementada; **sem chave da API enviada**, então não testada com a IA real; falta o teto de gasto |
-| 3 | Educação | Quantas pessoas se formam na área (concorrência) e onde estudar de graça | ✅ Concluída (Censo Superior 2024) |
-| 4 | Negócio | Análise de setor e de CNPJ ("vale a pena abrir aqui?") | ⏳ |
+| 3 | Educação | Quantas pessoas se formam na área (concorrência) e onde estudar de graça | ✅ Concluída (Censos Superiores 2019–2024) |
+| 4 | Negócio | Análise de setor e de CNPJ ("vale a pena abrir aqui?") | ✅ Concluída (chat testado só com IA falsa) |
 | 5 | Agora | Contratações e demissões dos últimos 12 meses | ⏳ |
 | 6 | Vitrine | Tela com gráficos, avaliação da IA e publicação | ⏳ |
 
@@ -49,11 +49,12 @@ indicador novos, sem mexer no resto.
 | Fonte | O que traz | Como acessamos | Usada na fase |
 |---|---|---|---|
 | **RAIS** (Ministério do Trabalho), via **DataViva** | Empregos formais e salário médio, por ocupação (CBO) e por setor (CNAE), de 2006 a 2025, por município, estado e Brasil | API `api.dataviva.info` | 0, 1, 4 |
-| **IBGE – SIDRA** | População estimada (tabela 6579), IPCA (tabela 1737) e, depois, PIB municipal e renda | API `servicodados.ibge.gov.br` | 0, 1, 4 |
+| **IBGE – SIDRA** | População estimada (tabela 6579, cidade a Brasil), IPCA (tabela 1737) e PIB (tabela 5938, até 2023) | API `servicodados.ibge.gov.br` | 0, 1, 4 |
 | **IBGE – Localidades** | Lista oficial dos 5.571 municípios, com o código de 7 dígitos | API, carregada uma vez no banco | 0 |
 | **Catálogo CBO** (via DataViva) | 2.694 ocupações e suas 624 famílias | API, carregado uma vez no banco | 0 |
-| **INEP – Censo da Educação Superior** | Cursos, matrículas e concluintes por curso, cidade e rede (pública/privada) | Zip anual (2024: 457 MB), importado com `importar-inep` | 3 |
-| **BrasilAPI – CNPJ** | Situação da empresa, atividade principal (CNAE), cidade e porte | API | 4 |
+| **INEP – Censo da Educação Superior** | Cursos, matrículas e concluintes por curso, cidade e rede (pública/privada) | Zip anual (2019: 17 MB … 2024: 457 MB), importado com `importar-inep` | 3 |
+| **BrasilAPI – CNPJ** | Situação da empresa, atividade principal (CNAE), cidade e porte (os sócios são descartados) | API `brasilapi.com.br` | 4 |
+| **Catálogo CNAE** (via DataViva) | 670 classes e 1.300 subclasses de atividade econômica | API, carregado uma vez no banco | 4 |
 | **Novo CAGED** | Admissões e demissões de cada mês, por ocupação e cidade | Arquivos mensais, importados para o banco | 5 |
 
 **Limites que o chat sempre deixa claros:**
@@ -371,6 +372,39 @@ para média.
 disponível); a família CBO principal recebe todos os formados do curso (ex.: Medicina
 fica só em médicos clínicos).
 
+### Evolução dos formados (Censos 2019–2024)
+
+Com os seis Censos importados, a análise mostra como os formados mudaram desde 2019 e
+compara com os empregos formais da mesma área nos mesmos anos. É **informativo, sem
+pontos**: a concorrência de hoje já entra no veredito pelo indicador 5.
+
+| Formados − empregos (variação no período) | Frase |
+|---|---|
+| 10 pontos percentuais ou mais | a concorrência de recém-formados tende a aumentar |
+| entre −10 e +10 | formados e empregos crescem no mesmo ritmo |
+| −10 ou menos | a concorrência de recém-formados tende a diminuir |
+| empregos com salto no período | não dá para comparar os dois ritmos |
+
+**Dois cuidados achados nos dados reais:**
+- **Códigos de curso mudaram em 2024.** A revisão da CINE trocou 14 códigos de computação
+  (ex.: Sistemas de informação `0615S02` → `0613S01`). Sem corrigir, os formados em TI no
+  Nordeste "subiam 1075%". Agora os Censos antigos são gravados com o código atual
+  (`CursosDaOcupacao.CodigoAtual`) e a série fica contínua (Brasil: 42 mil → 96 mil).
+- **Salto nos empregos.** Professores do ensino médio em MG passam de 30 mil para 68 mil
+  empregos em 2024. Comparar com isso daria "a concorrência tende a diminuir" por causa de
+  um ano atípico; quando o detector de salto acha um salto no período, a frase só avisa.
+
+O formato também mudou um pouco: até 2021 o arquivo de instituições se chama
+`MICRODADOS_CADASTRO_IES` e, em 2020, a coluna do curso é `CO_CINE_ROTULO2`.
+
+| Pergunta | Formados 2019 → 2024 | Empregos no período | Frase |
+|---|---|---|---|
+| Enfermeiros em Juiz de Fora (MG) | +42,3% | +37,2% | mesmo ritmo |
+| Analistas de TI em São Paulo | +118,1% | +49,6% | tende a aumentar |
+| Analistas de TI no Nordeste | +168,3% | +48,0% | tende a aumentar |
+| Advogados no Brasil | −18,9% | +34,6% | tende a diminuir |
+| Enfermeiros em Picos (PI) | +8,3% | +81,2%, salto em 2023 | não dá para comparar |
+
 ### Cidade, estado, região ou Brasil (depois da Fase 3)
 
 **Problema real:** *"Vale a pena estudar para o setor de desenvolvimento no Piauí?"*
@@ -411,24 +445,64 @@ legítimos de Picos (técnicos de enfermagem: emprego em 2025, salário em 2023)
 
 ---
 
-## Fase 4 — Negócio e CNPJ ⏳
+## Fase 4 — Negócio e CNPJ ✅
 
-**Pergunta nova:** "Vale a pena abrir uma padaria em Juiz de Fora?" ou "Como está o
-mercado desta empresa (CNPJ)?"
+**Perguntas novas:** "Vale a pena abrir uma padaria em Juiz de Fora?" e "Como está o
+mercado da empresa 00.000.000/0001-91?"
 
-**Dados:** BrasilAPI (CNPJ → CNAE), RAIS por setor (CNAE) no DataViva, e PIB e renda
-do IBGE.
+**Dados:** RAIS por setor (classe CNAE de 5 dígitos) no DataViva; população (SIDRA 6579) e
+PIB (SIDRA 5938) do IBGE; cadastro do CNPJ pela BrasilAPI.
+
+**De "padaria" para o código:** o catálogo CNAE (1.300 subclasses) é carregado no banco e a
+busca procura nas subclasses ("padaria" está em "Padaria e confeitaria…", classe 47211). Como
+a CNAE não usa palavras do dia a dia ("farmácia" é "comércio varejista de produtos
+farmacêuticos"), há uma lista feita à mão de ~80 nomes populares (`NomesDeNegocio`):
+farmácia, academia, pet shop, oficina mecânica, salão de beleza, hamburgueria…
 
 **Lógica (`AvaliadorSetor`, mesma interface do avaliador de carreira):**
-- Tendência dos empregos do setor na cidade, no estado e no Brasil.
-- **Habitantes por emprego do setor:** muitos habitantes para poucos negócios indica
-  espaço; poucos indica saturação.
-- Renda local (PIB per capita) e vocação econômica da cidade (índices de complexidade
-  do DataViva).
 
-**Cuidados:** a análise é sobre o **mercado do setor**, nunca "invista nesta empresa",
-porque isso seria recomendação de investimento. Os sócios do CNPJ **não aparecem**,
-por serem dados pessoais (LGPD).
+| Indicador | Quando | Pontos |
+|---|---|---|
+| Crescimento do emprego no setor por ano | sempre (mesma regra da carreira: `TendenciaEmprego`) | +2 acima de 3%; +1 de 0 a 3%; −2 se diminui |
+| Habitantes por emprego do setor, comparado com o Brasil | comércio e serviços para quem mora no lugar (seções G, I, P, Q, R, S) | +1 com 1,5× ou mais (espaço); −1 com 0,67× ou menos (muita oferta) |
+| PIB por habitante, comparado com o Brasil | idem | +1 com 1,25× ou mais; −1 com 0,75× ou menos |
+| Concentração do setor (quociente locacional) | indústria, agro e outros que vendem para fora | +1 polo (1,2× ou mais, se não estiver encolhendo); −1 raro (abaixo de 0,5×) |
+
+Verde a partir de **2 pontos** (o máximo é 4; na carreira, que tem mais indicadores, é 3).
+No Brasil inteiro só a tendência pontua (não há com quem comparar). Salário médio do setor
+é informativo.
+
+**Por que separar comércio de indústria:** uma padaria vende para quem mora perto, então
+importa quanta gente há para cada emprego do setor e quanto dinheiro circula. Uma fábrica de
+pães vende para outras cidades: população e renda locais dizem pouco, e ter muitas fábricas
+por perto (polo) ajuda com fornecedores e mão de obra.
+
+**Cuidados:** a análise é sobre o **mercado do setor**, nunca "invista nesta empresa", e
+todas as respostas dizem isso. Os sócios do CNPJ **não aparecem** (LGPD): o cliente nem lê o
+campo `qsa`. Contatos (telefone, e-mail) também ficam de fora. O chat usa um prompt próprio
+(`redacao_negocio.md`) que proíbe dizer "abra", "invista" ou avaliar a empresa.
+
+**Exemplos reais (RAIS 2020–2025, PIB 2023):**
+
+| Pergunta | Veredito | Destaques |
+|---|---|---|
+| Padaria em Juiz de Fora | 🟡 Depende (0, alta) | +1,6% ao ano, igual ao Brasil; 291 habitantes por emprego (Brasil: 756), muita oferta |
+| Padaria em Picos (PI) | 🟡 Depende (1, baixa) | poucos empregos, tendência do estado; 4.335 habitantes por emprego, espaço; renda baixa |
+| Farmácia em Belo Horizonte | 🟡 Depende (0, alta) | +3,0% ao ano; 174 habitantes por emprego (Brasil: 351), muita oferta |
+| Cabeleireiro em Belo Horizonte | 🟡 Depende (1, alta) | +5,0% ao ano; muita oferta para a população |
+| Academia no Piauí | 🟢 Boa aposta (2, alta) | +21,8% ao ano; 2.382 habitantes por emprego (Brasil: 1.284); renda baixa |
+| Fábrica de pães em Juiz de Fora | 🟢 Boa aposta (3, média) | salto em 2022 em todo o Brasil (reclassificação), ritmo típico 6,1%; polo (2,1×) |
+| Desenvolvimento de software em São Paulo | 🟢 Boa aposta (3, alta) | +8,3% ao ano; polo (2,8×) |
+| CNPJ do Banco do Brasil (Brasília) | 🔴 Cuidado (−2, alta) | bancos em Brasília: −0,4% ao ano, enquanto no Brasil crescem 2,4% |
+
+**Limites:**
+- A RAIS não vê negócios sem empregados (MEI, autônomos), comuns em salões e lanchonetes.
+- O PIB por habitante usa a população do ano mais próximo (o IBGE não estimou 2022–2023) e
+  pode exagerar a renda de cidades com grandes indústrias.
+- Classes CNAE largas misturam negócios (pet shop está em "outros produtos novos", com
+  floriculturas e suvenires).
+- A BrasilAPI limita pedidos em sequência (HTTP 429); a análise responde 503 e o CNPJ fica
+  7 dias em cache depois da primeira consulta.
 
 ---
 

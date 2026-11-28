@@ -144,4 +144,39 @@ public class ExtratorIntencaoTests
             Arg.Is<PedidoModelo>(p => p.Esquema!.Value.GetProperty("properties").ToString().Contains("\"regiao\"")),
             Arg.Any<CancellationToken>());
     }
+
+    // ---- Fase 4: negócio ----
+
+    [Fact]
+    public async Task Le_o_tipo_de_negocio()
+    {
+        ModeloResponde("""{"intencao":"negocio","ocupacoes":[],"setor":" padaria ","municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+
+        var intencao = await Extrair("Vale a pena abrir uma padaria em Juiz de Fora?");
+
+        Assert.Equal(TipoIntencao.Negocio, intencao!.Tipo);
+        Assert.Equal("padaria", intencao.Setor);
+    }
+
+    [Fact]
+    public async Task Pergunta_com_CNPJ_e_sempre_sobre_negocio()
+    {
+        ModeloResponde("""{"intencao":"carreira","ocupacoes":[],"setor":null,"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+
+        var intencao = await Extrair("Como está o mercado da empresa 11.222.333/0001-81?");
+
+        Assert.Equal(TipoIntencao.Negocio, intencao!.Tipo);
+        Assert.Equal("11222333000181", intencao.Cnpj);
+    }
+
+    [Fact]
+    public async Task Esquema_pede_o_setor()
+    {
+        ModeloResponde("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+
+        await Extrair("x");
+
+        await _modelo.Received().GerarAsync(
+            Arg.Is<PedidoModelo>(p => p.Esquema!.Value.ToString().Contains("\"setor\"")), Arg.Any<CancellationToken>());
+    }
 }

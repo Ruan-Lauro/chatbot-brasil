@@ -13,6 +13,8 @@ Campos:
      Exemplos: "moço do caixa" → "Operador de caixa"; "programador" → "Analista de desenvolvimento de sistemas";
      "motoboy" → "Motociclista no transporte de documentos e pequenos volumes".
   Lista vazia se não houver profissão.
+- setor: só quando intencao for "negocio": o tipo de negócio com as palavras da pessoa, no
+  singular e sem artigo (ex.: "uma loja de tintas" → "loja de tinta"). null se não houver.
 - municipio: nome completo e oficial da cidade. Expanda siglas e apelidos: "BH" →
   "Belo Horizonte", "Sampa" → "São Paulo", "JF" → "Juiz de Fora". null se não houver cidade.
   Se a pessoa falar de um estado inteiro, de uma região ou do país, municipio é null.

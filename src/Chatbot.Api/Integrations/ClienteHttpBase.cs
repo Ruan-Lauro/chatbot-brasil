@@ -24,13 +24,20 @@ public abstract class ClienteHttpBase(HttpClient http, TimeProvider relogio, ILo
     protected ResultadoFonte<T> Erro<T>(string motivo, string? fonte = null) =>
         ResultadoFonte<T>.Erro(motivo, fonte ?? Fonte, Agora);
 
+    /// <param name="semDadoQuando">
+    /// Status HTTP que significam "não existe" (ex.: 404 de um CNPJ), e não falha da fonte:
+    /// viram SemDado com a mensagem dada.
+    /// </param>
     protected async Task<ResultadoFonte<T>> ConsultarAsync<T>(
-        string url, Func<string, ResultadoFonte<T>> converter, CancellationToken ct, string? fonte = null)
+        string url, Func<string, ResultadoFonte<T>> converter, CancellationToken ct, string? fonte = null,
+        IReadOnlyDictionary<System.Net.HttpStatusCode, string>? semDadoQuando = null)
     {
         var nome = fonte ?? Fonte;
         try
         {
             using var resposta = await http.GetAsync(url, ct);
+            if (semDadoQuando is not null && semDadoQuando.TryGetValue(resposta.StatusCode, out var motivo))
+                return SemDado<T>(motivo, nome);
             if (!resposta.IsSuccessStatusCode)
             {
                 logger.LogWarning("{Fonte} respondeu HTTP {Status} para {Url}", nome, (int)resposta.StatusCode, url);

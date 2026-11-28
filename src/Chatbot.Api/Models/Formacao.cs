@@ -27,4 +27,7 @@ public sealed record DadosFormacao(
     IReadOnlyList<string>? PrincipaisCidades = null)
 {
     public IReadOnlyList<string> PrincipaisCidades { get; init; } = PrincipaisCidades ?? [];
+
+    /// <summary>Formados por ano na área comparada, em todos os Censos importados (null com um ano só).</summary>
+    public SerieTemporal? HistoricoArea { get; init; }
 }
