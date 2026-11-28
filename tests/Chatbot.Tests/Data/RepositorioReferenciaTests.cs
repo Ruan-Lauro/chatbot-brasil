@@ -165,6 +165,8 @@ public class RepositorioReferenciaTests
     [InlineData("cabeleireiro", "96025")]
     [InlineData("restaurante", "56112")]
     [InlineData("panificacao", "10911")]
+    [InlineData("empresa de panificação", "10911")] // "empresa" não está no nome da CNAE
+    [InlineData("negócio de restaurante", "56112")]
     public async Task Encontra_o_setor_pelo_nome_do_negocio(string termo, string classe)
     {
         var repositorio = await CriarComSetores();

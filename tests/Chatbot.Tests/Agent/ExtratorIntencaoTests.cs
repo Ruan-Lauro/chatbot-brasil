@@ -41,6 +41,18 @@ public class ExtratorIntencaoTests
     }
 
     [Fact]
+    public async Task Anos_citados_na_pergunta_sao_lidos_pelo_codigo_e_nao_pela_conta_da_IA()
+    {
+        // Caso real: "De 2020 a 2026" → a IA calculou anos = 6, e a análise foi de 2019 a 2025.
+        ModeloResponde("""{"intencao":"carreira","ocupacoes":["desenvolvedor"],"municipio":null,"uf":null,"anos":6}""");
+
+        var intencao = await Extrair("De 2020 a 2026 o mercado de desenvolvedor cresceu ou diminui no Brasil?");
+
+        Assert.Equal(2020, intencao!.Desde);
+        Assert.Equal(2026, intencao.Ate);
+    }
+
+    [Fact]
     public async Task Quando_a_IA_esquece_o_periodo_o_codigo_le_da_pergunta()
     {
         // Caso real: o qwen3.5:4b devolveu anos = null para "últimos 10 anos".

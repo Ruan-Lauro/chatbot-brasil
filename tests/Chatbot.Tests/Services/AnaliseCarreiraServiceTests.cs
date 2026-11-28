@@ -69,6 +69,16 @@ public class AnaliseCarreiraServiceTests
     }
 
     [Fact]
+    public async Task Ano_inicial_citado_recorta_a_serie_e_avisa_ate_quando_vao_os_dados()
+    {
+        var resposta = (await Criar().ObterAsync("3222", new AnaliseQuery { Municipio = "3136702", Desde = 2022, Ate = 2026 })).Valor!;
+
+        Assert.Equal(2022, resposta.Series[0].Pontos[0].Ano);
+        Assert.Equal("2022–2025", resposta.Fontes[0].Periodo);
+        Assert.Contains(resposta.Avisos, a => a.Contains("os dados mais recentes da RAIS são de 2025"));
+    }
+
+    [Fact]
     public async Task Formacao_do_INEP_entra_no_veredito_e_nas_fontes()
     {
         _educacao.ObterFormacaoAsync("3222", Arg.Is<Localidade>(l => l.Codigo == "3136702"), Arg.Any<CancellationToken>()).Returns(

@@ -1,3 +1,4 @@
+using NSubstitute;
 using Chatbot.Api.Agent;
 using Chatbot.Api.DTOs.Responses;
 
@@ -92,4 +93,79 @@ public class RedatorRespostaTests
     public void Texto_padrao_de_negocio_fala_do_mercado() =>
         Assert.StartsWith("Mercado de comércio varejista de produtos de padaria em Juiz de Fora (MG): Depende",
             RedatorResposta.TextoPadrao(Setor()));
+
+    // Caso real (Picos, padaria): a IA escreveu "O mercado exige cuidado" com veredito amarelo,
+    // falou de "empregos crescentes" em Picos (a tendência era a do PI) e opinou sobre o salário.
+    private static AnaliseSetorResponse SetorPicos() => new(
+        new SetorDto("47211", "Comércio varejista de produtos de padaria", "G"),
+        new LocalDto("municipio", "2208007", "Picos (PI)"),
+        true,
+        new VereditoDto("amarelo", "Depende", 1, "baixa",
+            ["Empregos crescendo 3,0% ao ano em PI, mais que a média do Brasil (1,6% ao ano)."]),
+        [new IndicadorDto("salario_medio", "Salário médio mensal no setor (2025)", 1611.68m, "R$", "ok", null, "RAIS")],
+        [], [],
+        ["A RAIS conta só empregos formais.",
+         "Picos (PI) tem poucos empregos formais nesse setor (20). Por isso a tendência considerada é a de PI."],
+        null);
+
+    [Theory]
+    [InlineData("verde", "O mercado parece favorável")]
+    [InlineData("amarelo", "Depende")]
+    [InlineData("vermelho", "O mercado exige cuidado")]
+    public void Fatos_de_negocio_dizem_com_que_frase_comecar(string nivel, string abertura)
+    {
+        var analise = Setor() with { Veredito = Setor().Veredito! with { Nivel = nivel } };
+
+        Assert.Contains($"Comece com: \"{abertura}", RedatorResposta.MontarFatos(analise));
+    }
+
+    [Fact]
+    public void Fatos_de_negocio_explicam_que_empregos_medem_o_tamanho_do_setor()
+    {
+        var fatos = RedatorResposta.MontarFatos(SetorPicos());
+
+        Assert.Contains("tamanho do setor", fatos);
+        Assert.Contains("não são vagas", fatos);
+    }
+
+    [Fact]
+    public void Fatos_de_negocio_avisam_quando_a_tendencia_e_do_estado()
+    {
+        var fatos = RedatorResposta.MontarFatos(SetorPicos());
+
+        Assert.Contains("Por isso a tendência considerada é a de PI.", fatos);
+        Assert.DoesNotContain("A RAIS conta", fatos);
+    }
+
+    [Fact]
+    public void Salario_no_negocio_e_o_que_o_setor_paga_aos_empregados()
+    {
+        Assert.Contains("- Salário médio que o setor paga aos empregados (2025): R$ 1.611,68",
+            RedatorResposta.MontarFatos(SetorPicos()));
+    }
+
+    [Fact]
+    public async Task Texto_de_negocio_com_veredito_diferente_do_calculado_e_descartado()
+    {
+        var modelo = Substitute.For<IModeloLinguagem>();
+        modelo.GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>())
+            .Returns(new RespostaModelo("O mercado exige cuidado. Empregos crescendo 3,0% ao ano em PI.", 1, 1, TimeSpan.Zero));
+
+        var texto = await new RedatorResposta(modelo).RedigirSetorAsync("Vale a pena abrir uma padaria em Picos?", SetorPicos());
+
+        Assert.False(texto.GeradoPorIa);
+        Assert.StartsWith("Mercado de comércio varejista", texto.Texto);
+    }
+
+    [Fact]
+    public async Task Texto_de_negocio_que_comeca_com_o_veredito_certo_e_aceito()
+    {
+        var modelo = Substitute.For<IModeloLinguagem>();
+        modelo.GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>())
+            .Returns(new RespostaModelo("Depende. Os empregos no setor crescem 3,0% ao ano em PI.", 1, 1, TimeSpan.Zero));
+
+        var texto = await new RedatorResposta(modelo).RedigirSetorAsync("Vale a pena abrir uma padaria em Picos?", SetorPicos());
+
+        Assert.True(texto.GeradoPorIa);
+    }
 }

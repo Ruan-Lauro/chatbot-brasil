@@ -21,10 +21,28 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
     /// <summary>Negócio: mesmo fluxo, com o prompt que fala do mercado do setor (nunca de investir).</summary>
     public Task<TextoRedigido> RedigirSetorAsync(
         string pergunta, AnaliseSetorResponse analise, EmpresaDto? empresa = null, int maxTokens = 450, CancellationToken ct = default) =>
-        RedigirAsync("redacao_negocio", pergunta, MontarFatos(analise, empresa), TextoPadrao(analise), maxTokens, ct);
+        RedigirAsync("redacao_negocio", pergunta, MontarFatos(analise, empresa), TextoPadrao(analise), maxTokens, ct,
+            AberturasDeOutroVeredito(analise.Veredito!.Nivel));
+
+    /// <summary>Frase com que a resposta de negócio começa, conforme o veredito calculado.</summary>
+    public static string AberturaNegocio(string nivel) => nivel switch
+    {
+        "verde" => "O mercado parece favorável",
+        "vermelho" => "O mercado exige cuidado",
+        _ => "Depende",
+    };
+
+    /// <summary>
+    /// Caso real (padaria em Picos): veredito amarelo e a IA abriu com "O mercado exige cuidado".
+    /// Texto que usa a abertura de outro veredito é descartado.
+    /// </summary>
+    private static string[] AberturasDeOutroVeredito(string nivel) =>
+        new[] { "verde", "amarelo", "vermelho" }.Where(n => n != nivel)
+            .Select(AberturaNegocio).Where(a => a != "Depende").ToArray();
 
     private async Task<TextoRedigido> RedigirAsync(
-        string prompt, string pergunta, string fatos, string textoPadrao, int maxTokens, CancellationToken ct)
+        string prompt, string pergunta, string fatos, string textoPadrao, int maxTokens, CancellationToken ct,
+        IReadOnlyList<string>? frasesProibidas = null)
     {
         try
         {
@@ -36,6 +54,12 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
             var texto = resposta.Texto.Trim();
             if (texto.Length == 0)
                 return new TextoRedigido(textoPadrao, false, []);
+
+            if (frasesProibidas?.FirstOrDefault(f => texto.Contains(f, StringComparison.OrdinalIgnoreCase)) is { } proibida)
+            {
+                logger?.LogWarning("Texto da IA descartado: \"{Frase}\" contradiz o veredito calculado.", proibida);
+                return new TextoRedigido(textoPadrao, false, []);
+            }
 
             var rejeitados = ValidadorNumeros.NumerosNaoAutorizados(texto, fatos);
             if (rejeitados.Count > 0)
@@ -92,18 +116,30 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
             sb.AppendLine($"Empresa citada: {empresa.RazaoSocial} (atividade: {empresa.Atividade}). A análise é do mercado do setor dela, não da empresa.");
         sb.AppendLine($"Setor: {a.Setor.Nome}. {DescreverLocal(a.Local)}.");
         sb.AppendLine($"Veredito do mercado: {v.Rotulo} ({v.Nivel}), confiança {v.Confianca}.");
+        sb.AppendLine($"Comece com: \"{AberturaNegocio(v.Nivel)}\".");
+        sb.AppendLine("Como ler: os empregos formais medem o tamanho do setor (quantas pessoas trabalham nele com " +
+                      "carteira); não são vagas para a pessoa, que quer saber do mercado para um negócio.");
         sb.AppendLine("Motivos:");
         foreach (var motivo in v.Motivos) sb.AppendLine($"- {motivo}");
+
+        // Caso real (Picos): a tendência era a do PI e a IA disse que era da cidade.
+        foreach (var aviso in a.Avisos.Where(x => x.Contains("tendência considerada")))
+            sb.AppendLine($"Observação: {aviso}");
 
         var informativos = a.Indicadores.Where(i => i.Pontos is null && i.Status == "ok" && i.Valor is not null).ToList();
         if (informativos.Count > 0)
         {
             sb.AppendLine("Outros números:");
-            foreach (var i in informativos) sb.AppendLine($"- {i.Nome}: {Valor(i)}");
+            foreach (var i in informativos) sb.AppendLine($"- {NomeNoNegocio(i)}: {Valor(i)}");
         }
 
         return sb.ToString().TrimEnd();
     }
+
+    /// <summary>No negócio o salário é o que o setor paga aos empregados, não uma renda para a pessoa.</summary>
+    private static string NomeNoNegocio(IndicadorDto i) => i.Codigo == "salario_medio"
+        ? i.Nome.Replace("Salário médio mensal no setor", "Salário médio que o setor paga aos empregados")
+        : i.Nome;
 
     public static string TextoPadrao(AnaliseSetorResponse a)
     {

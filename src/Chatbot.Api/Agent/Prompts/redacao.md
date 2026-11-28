@@ -17,6 +17,8 @@ Regras obrigatórias:
   mercado de trabalho ou a concorrência.
 - Não use listas, títulos, emojis nem markdown.
 - Não dê conselho financeiro nem garanta resultados.
+- Fale dos dados desta profissão neste lugar: não acrescente dicas, conselhos ou conclusões gerais
+  que não estejam nos fatos.
 - Se algum motivo trouxer um alerta (salto em um único ano, queda, perda para a inflação,
   profissão rara no lugar), termine com ele, explicado de forma simples. Se não houver alerta,
   termine resumindo o veredito. Não procure pontos negativos que não estejam nos motivos.

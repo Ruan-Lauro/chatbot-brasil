@@ -180,6 +180,19 @@ public class AgenteChatTests
     }
 
     [Fact]
+    public async Task Negocio_nao_mostra_ocupacao_nem_repete_o_aviso_de_investimento()
+    {
+        // Caso real: "abrir uma Padaria em Picos" — a IA devolveu ocupacoes ["Padrao"] junto com o setor.
+        NegocioConfigurado();
+        IaExtrai("""{"intencao":"negocio","ocupacoes":["Padrao"],"setor":"padaria","municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+
+        var resposta = await Perguntar("Vale a pena abrir uma padaria em Juiz de Fora?");
+
+        Assert.Null(resposta.Entendimento!.Ocupacao);
+        Assert.Single(resposta.Avisos, a => a.Contains("recomendação"));
+    }
+
+    [Fact]
     public async Task Redacao_de_negocio_usa_o_prompt_proprio_e_os_fatos_do_setor()
     {
         NegocioConfigurado();
@@ -217,6 +230,22 @@ public class AgenteChatTests
     }
 
     [Fact]
+    public async Task Setor_que_a_IA_descreveu_diferente_do_catalogo_usa_o_nome_popular_da_pergunta()
+    {
+        // Caso real: "abrir uma empresa de construir software em Picos" → setor "empresa de construção de software".
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":"empresa de construção de software","municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+        IaRedige(TextoNegocio);
+        _repositorio.ObterSetorAsync("62015", Arg.Any<CancellationToken>())
+            .Returns(new Setor("62015", "Desenvolvimento de programas de computador sob encomenda", "J"));
+        _setor.ObterAsync("62015", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(AnaliseSetor()));
+
+        await Perguntar("Vale a pena abrir uma empresa de construir software em Juiz de Fora?");
+
+        await _setor.Received(1).ObterAsync("62015", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Setor_que_nao_existe_no_catalogo_avisa()
     {
         NegocioConfigurado(setor: "nave espacial");
@@ -225,6 +254,7 @@ public class AgenteChatTests
 
         Assert.False(resposta.DadosSuficientes);
         Assert.Contains("nave espacial", resposta.Resposta);
+        Assert.Single(resposta.Avisos, a => a.Contains("recomendação"));
     }
 
     [Fact]
@@ -270,6 +300,25 @@ public class AgenteChatTests
             Arg.Is<AnaliseQuery>(q => q.Municipio == null && q.Uf == null && q.Regiao == null), Arg.Any<CancellationToken>());
         Assert.Equal("brasil", resposta.Entendimento!.NivelLocal);
         Assert.Contains(resposta.Avisos, a => a.Contains("Brasil inteiro"));
+    }
+
+    [Fact]
+    public async Task Nome_popular_da_profissao_vem_antes_da_busca_no_catalogo()
+    {
+        // Caso real: "desenvolvedor" no catálogo CBO só aparece em 3171 (técnicos), a família menor.
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["desenvolvedor"],"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+        var ti = new Ocupacao("2124", "Analistas de tecnologia da informação");
+        _repositorio.ObterOcupacaoAsync("2124", Arg.Any<CancellationToken>()).Returns(ti);
+        _repositorio.BuscarOcupacoesAsync("desenvolvedor", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new OcupacaoEncontrada(new Ocupacao("3171", "Técnicos de desenvolvimento de sistemas e aplicações"), "Programador")]);
+        _analise.ObterAsync("2124", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise()));
+
+        var resposta = await Perguntar("De 2020 a 2026 o mercado de desenvolvedor cresceu ou diminuiu no Brasil?");
+
+        await _analise.Received(1).ObterAsync("2124", Arg.Is<AnaliseQuery>(q => q.Desde == 2020 && q.Ate == 2026), Arg.Any<CancellationToken>());
+        Assert.Equal("2124", resposta.Entendimento!.CboFamilia);
+        Assert.Contains(resposta.Avisos, a => a.Contains("3171"));
     }
 
     [Fact]

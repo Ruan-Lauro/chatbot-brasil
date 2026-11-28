@@ -20,7 +20,9 @@ public sealed record IntencaoExtraida(
     int Anos,
     string? Regiao = null,
     string? Setor = null,
-    string? Cnpj = null);
+    string? Cnpj = null,
+    int? Desde = null,
+    int? Ate = null);
 
 /// <summary>
 /// Passo 1 do agente: a IA transforma a pergunta livre em JSON (saída estruturada).
@@ -109,8 +111,11 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
         var cnpj = Models.Cnpj.NaPergunta(pergunta);
         if (cnpj is not null) tipo = TipoIntencao.Negocio;
 
+        // Anos escritos ("de 2020 a 2026") são lidos pelo código: a IA fazia a conta e errava o início.
+        var periodo = Models.Periodo.NaPergunta(pergunta);
+
         return new IntencaoExtraida(tipo, ocupacoes, Texto(raiz, "municipio"), uf, Math.Clamp(anos ?? AnosPadrao, 2, 15), regiao,
-            Texto(raiz, "setor"), cnpj);
+            Texto(raiz, "setor"), cnpj, periodo?.Desde, periodo?.Ate);
     }
 
     private static string? Texto(JsonElement raiz, string campo) =>

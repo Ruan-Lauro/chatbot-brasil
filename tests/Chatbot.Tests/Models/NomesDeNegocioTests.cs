@@ -20,6 +20,9 @@ public class NomesDeNegocioTests
     [InlineData("pousada", "55108")]
     [InlineData("escritório de advocacia", "69117")]
     [InlineData("empresa de software", "62015")]
+    [InlineData("empresa de construção de software", "62015")] // caso real (Picos)
+    [InlineData("abrir uma empresa de construir software", "62015")]
+    [InlineData("fábrica de software", "62015")]
     public void Nome_popular_vira_a_classe_CNAE(string nome, string classe) =>
         Assert.Equal(classe, NomesDeNegocio.Classe(nome));
 

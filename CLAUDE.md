@@ -35,6 +35,10 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
   Nomes populares ("farmácia") ficam em `NomesDeNegocio`; a CNAE oficial não usa essas palavras.
 - PIB do SIDRA (tabela 5938, variável 37) vem em mil reais e vai até 2023.
 - BrasilAPI: 404/400 = CNPJ não encontrado (SemDado); 429 = limite de pedidos. Nunca ler/exibir `qsa`.
+- Nomes populares de profissão ("desenvolvedor" → 2124, não 3171) ficam em `NomesDeProfissao`,
+  consultados antes do catálogo CBO.
+- Anos citados ("de 2020 a 2026", "desde 2018") são lidos por `Periodo.NaPergunta` (código, não IA);
+  `AnaliseQuery.Desde/Ate` recortam a série até o último dado e avisam quando o pedido passa dele.
 - Séries com salto num único ano (`SerieTemporal.DetectarSalto`) pontuam pela mediana das variações
   anuais, não pelo CAGR; sempre testar regra nova com séries reais (ver caso de Picos em docs/FASES.md).
 

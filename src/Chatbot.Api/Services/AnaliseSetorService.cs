@@ -63,8 +63,11 @@ public sealed class AnaliseSetorService(
             pibBrasil = await fonteRenda.ObterPibAsync(Localidade.Brasil, ct);
         }
 
+        var ultimoAno = local.Dados!.Vinculos.Ultimo?.Ano ?? 0; // série vazia: o avaliador responde "sem dados"
+        var anos = ultimoAno > 0 ? query.AnosAte(ultimoAno) : query.Anos;
+
         var dados = new DadosSetor(
-            setor, area, query.Anos,
+            setor, area, anos,
             local.Dados, superior?.Dados, brasil.Dados, totalLocal.Dados, totalBrasil.Dados,
             Dados(popLocal), Dados(popBrasil), Dados(pibLocal), Dados(pibBrasil),
             local.Fonte, popLocal?.Fonte, pibLocal?.Fonte);
@@ -73,7 +76,7 @@ public sealed class AnaliseSetorService(
         if (!avaliacao.DadosSuficientes)
             return ResultadoServico<AnaliseSetorResponse>.Ok(SemDados(setor, area, avaliacao.MotivoSemDados!));
 
-        var vinculos = local.Dados!.Vinculos.Recorte(query.Anos);
+        var vinculos = local.Dados!.Vinculos.Recorte(anos);
         var fontes = new List<FonteDto> { local.ParaFonte(vinculos.Periodo) };
         if (popLocal is { TemDados: true }) fontes.Add(popLocal.ParaFonte(popLocal.Dados!.Periodo));
         if (pibLocal is { TemDados: true }) fontes.Add(pibLocal.ParaFonte(pibLocal.Dados!.Ultimo!.Ano.ToString()));
@@ -84,9 +87,9 @@ public sealed class AnaliseSetorService(
             DadosSuficientes: true,
             avaliacao.Veredito!.ParaDto(),
             avaliacao.Indicadores.Select(i => i.ParaDto()).ToList(),
-            [vinculos.ParaDto(), local.Dados.SalarioMedio.Recorte(query.Anos).ParaDto()],
+            [vinculos.ParaDto(), local.Dados.SalarioMedio.Recorte(anos).ParaDto()],
             fontes,
-            [.. avaliacao.Avisos, AvisoSalarioNominal],
+            [.. avaliacao.Avisos, AvisoSalarioNominal, .. (query.AvisoPeriodo(ultimoAno) is { } p ? [p] : Array.Empty<string>())],
             Sugestao: null));
     }
 

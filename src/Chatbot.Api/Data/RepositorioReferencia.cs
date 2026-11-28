@@ -116,10 +116,15 @@ public sealed class RepositorioReferencia(AppDbContext db) : IRepositorioReferen
     public async Task<(int Municipios, int Ocupacoes)> ContarAsync(CancellationToken ct = default) =>
         (await db.Municipios.CountAsync(ct), await db.Ocupacoes.CountAsync(ct));
 
+    private static readonly HashSet<string> PalavrasGenericasDeNegocio = ["empresa", "negocio", "firma", "ramo"];
+
     public async Task<IReadOnlyList<SetorEncontrado>> BuscarSetoresAsync(string termo, int limite, CancellationToken ct = default)
     {
         // "padarias" → "padaria": os nomes da CNAE estão no singular.
         var termos = TextoBusca.Termos(termo).Select(NomesDeNegocio.Singular).ToList();
+        // "empresa de panificação": palavras genéricas não aparecem nos nomes da CNAE.
+        var especificos = termos.Where(t => !PalavrasGenericasDeNegocio.Contains(t)).ToList();
+        if (especificos.Count > 0) termos = especificos;
         if (termos.Count == 0) return [];
 
         var consulta = db.Setores.AsNoTracking();

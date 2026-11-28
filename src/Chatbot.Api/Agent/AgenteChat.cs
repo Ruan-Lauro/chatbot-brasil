@@ -121,10 +121,14 @@ public sealed class AgenteChat(
         }
 
         var entendimento = Entendimento(intencao, ocupacao, municipio, area);
-        var avisosDoLugar = area.Nivel == NivelLocalidade.Brasil && !lugar.CitouLugar ? new[] { AvisoBrasilInteiro } : [];
+        var avisosDoLugar = new List<string>();
+        if (area.Nivel == NivelLocalidade.Brasil && !lugar.CitouLugar) avisosDoLugar.Add(AvisoBrasilInteiro);
+        if (NomesDeProfissao.Familia(string.Join(" ", intencao.Ocupacoes.Append(pedido.Pergunta))) == ocupacao.CboFamilia
+            && NomesDeProfissao.Aviso(ocupacao.CboFamilia) is { } avisoFamilia)
+            avisosDoLugar.Add(avisoFamilia);
 
         // 3. Analisar (mesma lógica do GET /analise)
-        var resultado = await analise.ObterAsync(ocupacao.CboFamilia, Consulta(area, intencao.Anos), ct);
+        var resultado = await analise.ObterAsync(ocupacao.CboFamilia, Consulta(area, intencao), ct);
 
         if (resultado.Status == StatusServico.Indisponivel)
             return ResultadoServico<ChatResponse>.Indisponivel(resultado.Mensagem!);
@@ -202,7 +206,7 @@ public sealed class AgenteChat(
         }
 
         var avisosDoLugar = lugar.Area.Nivel == NivelLocalidade.Brasil && !lugar.CitouLugar ? new[] { AvisoBrasilInteiro } : [];
-        var resultado = await analiseSetor.ObterAsync(setor.CnaeClasse, Consulta(lugar.Area, intencao.Anos), ct);
+        var resultado = await analiseSetor.ObterAsync(setor.CnaeClasse, Consulta(lugar.Area, intencao), ct);
         if (resultado.Status == StatusServico.Indisponivel)
             return ResultadoServico<ChatResponse>.Indisponivel(resultado.Mensagem!);
         if (resultado.Status == StatusServico.NaoEncontrado)
@@ -220,7 +224,9 @@ public sealed class AgenteChat(
         {
             Local = dados.Local.Nome, NivelLocal = dados.Local.Nivel,
         };
-        var avisos = new List<string>([.. avisosEmpresa, .. dados.Avisos, .. avisosDoLugar, AvisoEducativo]);
+        // O aviso de investimento do setor já diz que é análise educativa: não repetir o genérico.
+        var avisos = new List<string>([.. avisosEmpresa, .. dados.Avisos, .. avisosDoLugar]);
+        if (!avisos.Any(a => a.Contains("recomendação"))) avisos.Add(AvisoEducativo);
 
         if (!dados.DadosSuficientes || dados.Veredito is null)
         {
@@ -255,7 +261,7 @@ public sealed class AgenteChat(
     }
 
     private static ChatResponse SemDadosNegocio(string resposta, string motivo, EntendimentoDto? entendimento) => new(
-        resposta, false, entendimento, null, [], [], [AvaliadorSetorAviso, AvisoEducativo],
+        resposta, false, entendimento, null, [], [], [AvaliadorSetorAviso],
         new SugestaoDto(motivo, OQueSeiFazer, ModeloPerguntaNegocio), false, null);
 
     private const string AvaliadorSetorAviso = Services.Analise.AvaliadorSetor.AvisoInvestimento;
@@ -316,12 +322,12 @@ public sealed class AgenteChat(
                && (primeira.Length >= 4 || perguntaNormalizada.Contains(TextoBusca.Normalizar(estado.Nome)));
     }
 
-    private static AnaliseQuery Consulta(Localidade area, int anos) => area.Nivel switch
+    private static AnaliseQuery Consulta(Localidade area, IntencaoExtraida i) => area.Nivel switch
     {
-        NivelLocalidade.Municipio => new AnaliseQuery { Municipio = area.Codigo, Anos = anos },
-        NivelLocalidade.Estado => new AnaliseQuery { Uf = Geografia.Estado(area.Codigo)!.Sigla, Anos = anos },
-        NivelLocalidade.Regiao => new AnaliseQuery { Regiao = area.Codigo, Anos = anos },
-        _ => new AnaliseQuery { Anos = anos },
+        NivelLocalidade.Municipio => new AnaliseQuery { Municipio = area.Codigo, Anos = i.Anos, Desde = i.Desde, Ate = i.Ate },
+        NivelLocalidade.Estado => new AnaliseQuery { Uf = Geografia.Estado(area.Codigo)!.Sigla, Anos = i.Anos, Desde = i.Desde, Ate = i.Ate },
+        NivelLocalidade.Regiao => new AnaliseQuery { Regiao = area.Codigo, Anos = i.Anos, Desde = i.Desde, Ate = i.Ate },
+        _ => new AnaliseQuery { Anos = i.Anos, Desde = i.Desde, Ate = i.Ate },
     };
 
     /// <summary>
@@ -353,6 +359,14 @@ public sealed class AgenteChat(
     /// </summary>
     private async Task<Ocupacao?> ResolverOcupacaoAsync(IReadOnlyList<string> nomes, string pergunta, CancellationToken ct)
     {
+        // Nome popular ("desenvolvedor") que a CBO registra noutra família: vem antes do catálogo.
+        foreach (var texto in nomes.Append(pergunta))
+        {
+            if (NomesDeProfissao.Familia(texto) is { } familia
+                && await repositorio.ObterOcupacaoAsync(familia, ct) is { } popular)
+                return popular;
+        }
+
         var perguntaNormalizada = TextoBusca.Normalizar(pergunta);
         var ordem = nomes.OrderBy(n => perguntaNormalizada.Contains(TextoBusca.Normalizar(n)) ? 0 : 1);
 
@@ -405,7 +419,7 @@ public sealed class AgenteChat(
     private static EntendimentoDto Entendimento(
         IntencaoExtraida i, Ocupacao? ocupacao = null, Municipio? municipio = null, Localidade? area = null, Setor? setor = null) => new(
         i.Tipo switch { TipoIntencao.Carreira => "carreira", TipoIntencao.Negocio => "negocio", _ => "fora_do_escopo" },
-        ocupacao?.Nome ?? i.Ocupacoes.FirstOrDefault(),
+        ocupacao?.Nome ?? (i.Tipo == TipoIntencao.Carreira ? i.Ocupacoes.FirstOrDefault() : null),
         ocupacao?.CboFamilia,
         municipio?.NomeCompleto ?? i.Municipio,
         municipio?.CodigoIbge,

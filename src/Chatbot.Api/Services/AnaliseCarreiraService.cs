@@ -45,6 +45,10 @@ public sealed class AnaliseCarreiraService(
         if (!local.TemDados)
             return ResultadoServico<AnaliseCarreiraResponse>.Ok(SemDados(ocupacao, area, local.Motivo!));
 
+        // "De 2020 a 2026": o recorte parte do ano pedido até o último dado disponível.
+        var ultimoAno = local.Dados!.Vinculos.Ultimo?.Ano ?? 0; // série vazia: o avaliador responde "sem dados"
+        var anos = ultimoAno > 0 ? query.AnosAte(ultimoAno) : query.Anos;
+
         var ehBrasil = area.Nivel == NivelLocalidade.Brasil;
         var acima = Geografia.AreaAcima(area);
 
@@ -59,7 +63,7 @@ public sealed class AnaliseCarreiraService(
         var formacao = fonteEducacao is null ? null : await fonteEducacao.ObterFormacaoAsync(cboFamilia, area, ct);
 
         var dados = new DadosCarreira(
-            ocupacao, area, query.Anos,
+            ocupacao, area, anos,
             local.Dados, superior?.Dados, brasil.Dados, totalLocal.Dados, totalBrasil.Dados, ipca.Dados,
             local.Fonte, ipca.TemDados ? ipca.Fonte : null, formacao);
 
@@ -67,8 +71,8 @@ public sealed class AnaliseCarreiraService(
         if (!avaliacao.DadosSuficientes)
             return ResultadoServico<AnaliseCarreiraResponse>.Ok(SemDados(ocupacao, area, avaliacao.MotivoSemDados!));
 
-        var vinculos = local.Dados!.Vinculos.Recorte(query.Anos);
-        var salario = local.Dados.SalarioMedio.Recorte(query.Anos);
+        var vinculos = local.Dados!.Vinculos.Recorte(anos);
+        var salario = local.Dados.SalarioMedio.Recorte(anos);
         var series = new List<SerieDto> { vinculos.ParaDto() };
         series.Add(ipca.TemDados
             ? CalculadoraIndicadores.CorrigirPelaInflacao(salario, ipca.Dados!).ParaDto()
@@ -86,9 +90,12 @@ public sealed class AnaliseCarreiraService(
             avaliacao.Indicadores.Select(i => i.ParaDto()).ToList(),
             series,
             fontes,
-            avaliacao.Avisos,
+            [.. avaliacao.Avisos, .. AvisoPeriodo(query, ultimoAno)],
             Sugestao: null));
     }
+
+    private static IEnumerable<string> AvisoPeriodo(AnaliseQuery query, int ultimoAno) =>
+        query.AvisoPeriodo(ultimoAno) is { } aviso ? [aviso] : [];
 
     private static AnaliseCarreiraResponse SemDados(Ocupacao ocupacao, Localidade area, string motivo) => new(
         ocupacao.ParaDto(), area.ParaDto(), DadosSuficientes: false, Veredito: null,

@@ -57,6 +57,9 @@ public static class NomesDeNegocio
         ["imobiliaria"] = "68218",
         ["transporte escolar"] = "49248",
         ["empresa de software"] = "62015", ["software house"] = "62015", ["desenvolvimento de software"] = "62015",
+        // Caso real: "empresa de construir software" não batia com nenhuma chave; "software" sozinho
+        // é sempre desenvolvimento de programas na CNAE.
+        ["software"] = "62015", ["fabrica de software"] = "62015",
     };
 
     /// <summary>A classe do nome mais específico (mais longo) citado no texto, ou null.</summary>
