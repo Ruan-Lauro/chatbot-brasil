@@ -849,4 +849,33 @@ public class AgenteChatTests
 
         Assert.Equal(["Juiz de Fora (MG)", "Brasil"], resultado.Valor!.Comparacao!.Select(c => c.Local.Nome));
     }
+
+    // Caso real: "…no Brasil?" virou Brasília (DF). A IA pôs "Brasil" no campo da cidade, e a busca
+    // de municípios acha "Brasília" porque o nome contém "brasil".
+    [Theory]
+    [InlineData("Brasil")]
+    [InlineData("Brasília")]
+    public async Task Brasil_na_pergunta_e_o_pais_e_nao_Brasilia(string cidadeDaIa)
+    {
+        IaExtrai($$"""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"{{cidadeDaIa}}","uf":"DF","regiao":null,"anos":null}""");
+        _repositorio.BuscarMunicipiosAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new Municipio("5300108", "Brasília", "DF")]);
+
+        await Perguntar("Como está o mercado de técnico de enfermagem no Brasil?");
+
+        await _analise.Received(1).ObterAsync("3222",
+            Arg.Is<AnaliseQuery>(q => q.Municipio == null && q.Uf == null && q.Regiao == null), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Brasilia_escrita_na_pergunta_continua_sendo_Brasilia()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Brasília","uf":"DF","regiao":null,"anos":null}""");
+        _repositorio.BuscarMunicipiosAsync("Brasília", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new Municipio("5300108", "Brasília", "DF")]);
+
+        await Perguntar("Vale a pena ser técnico de enfermagem em Brasília?");
+
+        await _analise.Received(1).ObterAsync("3222", Arg.Is<AnaliseQuery>(q => q.Municipio == "5300108"), Arg.Any<CancellationToken>());
+    }
 }

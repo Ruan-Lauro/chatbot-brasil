@@ -16,6 +16,9 @@ public class NomesDeProfissaoTests
     [InlineData("dev front-end", "2124")]
     [InlineData("Eletricista em Curitiba ganha bem?", "7156")] // avaliação: caía em 3413 (técnicos marítimos)
     [InlineData("eletricistas", "7156")]
+    [InlineData("Como está o mercado de analista de TI no Brasil?", "2124")] // caía em analista de logística
+    [InlineData("quero trabalhar com TI", "2124")]
+    [InlineData("profissional de tecnologia da informação", "2124")]
     public void Nome_popular_vira_a_familia_CBO(string nome, string familia) =>
         Assert.Equal(familia, NomesDeProfissao.Familia(nome));
 
@@ -23,6 +26,7 @@ public class NomesDeProfissaoTests
     [InlineData("técnico de desenvolvimento de sistemas")]
     [InlineData("enfermeiro")]
     [InlineData("desenvolvimento rural")]
+    [InlineData("analista de logística")]
     [InlineData("")]
     public void Nome_sem_apelido_cadastrado_devolve_nulo(string nome) => Assert.Null(NomesDeProfissao.Familia(nome));
 

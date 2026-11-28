@@ -24,6 +24,7 @@ public class RepositorioReferenciaTests
             new OcupacaoCatalogo("223505", "Enfermeiro", "2235", "Enfermeiros e afins"),
             new OcupacaoCatalogo("421125", "Operador de caixa", "4211", "Caixas e bilheteiros (exceto caixa de banco)"),
             new OcupacaoCatalogo("212405", "Analista de desenvolvimento de sistemas", "2124", "Analistas de tecnologia da informação"),
+            new OcupacaoCatalogo("252725", "Analista de logística", "2527", "Profissionais de planejamento, programação e controles logísticos"),
         ]);
         return repositorio;
     }
@@ -136,7 +137,7 @@ public class RepositorioReferenciaTests
         var cheio = await CriarComDados();
 
         Assert.Equal((0, 0), await vazio.ContarAsync());
-        Assert.Equal((5, 5), await cheio.ContarAsync());
+        Assert.Equal((5, 6), await cheio.ContarAsync());
     }
 
     // ---- Fase 4: setores (CNAE) ----
@@ -213,5 +214,16 @@ public class RepositorioReferenciaTests
         var encontrados = await repositorio.BuscarSetoresAsync("farmácia", 5);
 
         Assert.Equal("47717", encontrados[0].Setor.CnaeClasse);
+    }
+
+    [Fact]
+    public async Task Palavra_de_duas_letras_nao_vale_como_pedaco_de_outra()
+    {
+        // Caso real: "analista de TI" achava "Analista de logística" ("ti" dentro de "logística").
+        var repositorio = await CriarComDados();
+
+        var encontradas = await repositorio.BuscarOcupacoesAsync("analista de ti", 10);
+
+        Assert.Contains(encontradas, e => e.Familia.CboFamilia == "2124");
     }
 }
