@@ -53,6 +53,90 @@ namespace Chatbot.Api.Data.Migrations
                     b.ToTable("cache_consulta", (string)null);
                 });
 
+            modelBuilder.Entity("Chatbot.Api.Data.Entities.CagedOcupacaoMes", b =>
+                {
+                    b.Property<string>("Arquivo")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("arquivo");
+
+                    b.Property<int>("Competencia")
+                        .HasColumnType("integer")
+                        .HasColumnName("competencia");
+
+                    b.Property<string>("Municipio")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)")
+                        .HasColumnName("municipio");
+
+                    b.Property<string>("Familia")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("familia");
+
+                    b.Property<int>("Admissoes")
+                        .HasColumnType("integer")
+                        .HasColumnName("admissoes");
+
+                    b.Property<int>("Desligamentos")
+                        .HasColumnType("integer")
+                        .HasColumnName("desligamentos");
+
+                    b.Property<string>("Uf")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("uf");
+
+                    b.HasKey("Arquivo", "Competencia", "Municipio", "Familia");
+
+                    b.HasIndex("Familia", "Competencia");
+
+                    b.ToTable("caged_ocupacao", (string)null);
+                });
+
+            modelBuilder.Entity("Chatbot.Api.Data.Entities.CagedSetorMes", b =>
+                {
+                    b.Property<string>("Arquivo")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("arquivo");
+
+                    b.Property<int>("Competencia")
+                        .HasColumnType("integer")
+                        .HasColumnName("competencia");
+
+                    b.Property<string>("Municipio")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)")
+                        .HasColumnName("municipio");
+
+                    b.Property<string>("Classe")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("classe");
+
+                    b.Property<int>("Admissoes")
+                        .HasColumnType("integer")
+                        .HasColumnName("admissoes");
+
+                    b.Property<int>("Desligamentos")
+                        .HasColumnType("integer")
+                        .HasColumnName("desligamentos");
+
+                    b.Property<string>("Uf")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("uf");
+
+                    b.HasKey("Arquivo", "Competencia", "Municipio", "Classe");
+
+                    b.HasIndex("Classe", "Competencia");
+
+                    b.ToTable("caged_setor", (string)null);
+                });
+
             modelBuilder.Entity("Chatbot.Api.Data.Entities.CursoPublicoRef", b =>
                 {
                     b.Property<int>("Id")

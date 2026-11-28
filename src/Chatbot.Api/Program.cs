@@ -76,10 +76,12 @@ builder.Services.AddScoped<IFonteSetores>(sp => sp.GetRequiredService<DataVivaCl
 builder.Services.AddScoped<IFonteOcupacoes>(sp => sp.GetRequiredService<DataVivaClient>());
 builder.Services.AddScoped<IFonteMunicipios>(sp => sp.GetRequiredService<IbgeLocalidadesClient>());
 builder.Services.AddScoped<IFonteEducacao, FonteEducacaoBanco>();   // Censo Superior já importado no banco
+builder.Services.AddScoped<IFonteMomento, FonteMomentoBanco>();      // Novo CAGED já importado no banco
 
 // ---- Casos de uso ----
 builder.Services.AddScoped<CargaReferenciaService>();
 builder.Services.AddScoped<ImportacaoCensoSuperiorService>();
+builder.Services.AddScoped<ImportacaoCagedService>();
 builder.Services.AddScoped<BuscaService>();
 builder.Services.AddScoped<PerfilMunicipioService>();
 builder.Services.AddScoped<EmpregoOcupacaoService>();
@@ -171,6 +173,33 @@ if (args is ["importar-inep", var caminhoZip, ..])
     var resumo = await escopo.ServiceProvider.GetRequiredService<ImportacaoCensoSuperiorService>().ImportarAsync(arquivo);
     app.Logger.LogInformation("Censo da Educação Superior {Ano} importado: {Formados} totais por estado e curso, {Publicos} cursos públicos.",
         resumo.Ano, resumo.LinhasFormados, resumo.CursosPublicos);
+    return;
+}
+
+// Comando de linha: importa os arquivos mensais do Novo CAGED (.7z do PDET) de uma pasta e sai.
+//   dotnet run --project src/Chatbot.Api -- importar-caged C:\caminho\pasta-com-os-7z
+if (args is ["importar-caged", var pasta, ..])
+{
+    var arquivos = Directory.GetFiles(pasta, "CAGED*.7z").OrderBy(a => a).ToList();
+    if (arquivos.Count == 0)
+    {
+        app.Logger.LogError("Nenhum arquivo CAGEDMOV/CAGEDFOR/CAGEDEXC*.7z em {Pasta}.", pasta);
+        return;
+    }
+
+    using (var escopo = app.Services.CreateScope())
+        await escopo.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+
+    foreach (var caminho in arquivos)
+    {
+        using var escopo = app.Services.CreateScope(); // um DbContext por arquivo: memória não acumula
+        await using var arquivo = File.OpenRead(caminho);
+        var relogio = System.Diagnostics.Stopwatch.StartNew();
+        var resumo = await escopo.ServiceProvider.GetRequiredService<ImportacaoCagedService>()
+            .ImportarAsync(arquivo, Path.GetFileName(caminho));
+        app.Logger.LogInformation("{Arquivo} importado em {Segundos:0} s: {Ocupacao} linhas por família CBO, {Setor} por classe CNAE.",
+            resumo.Arquivo, relogio.Elapsed.TotalSeconds, resumo.LinhasOcupacao, resumo.LinhasSetor);
+    }
     return;
 }
 

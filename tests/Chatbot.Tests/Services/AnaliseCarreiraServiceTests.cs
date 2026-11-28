@@ -79,6 +79,22 @@ public class AnaliseCarreiraServiceTests
     }
 
     [Fact]
+    public async Task Saldo_do_CAGED_entra_nos_indicadores_e_nas_fontes()
+    {
+        var momento = Substitute.For<IFonteMomento>();
+        momento.ObterOcupacaoAsync("3222", Arg.Is<Localidade>(l => l.Codigo == "3136702"), Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<MomentoEmprego>.Sucesso(new MomentoEmprego(202510, 202609, 900, 700), "Novo CAGED", Agora));
+        momento.ObterOcupacaoAsync("3222", Arg.Is<Localidade>(l => l.Codigo != "3136702"), Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<MomentoEmprego>.SemDado("sem", "Novo CAGED", Agora));
+        var servico = new AnaliseCarreiraService(_repositorio, _emprego, _inflacao, new AvaliadorCarreira(new RegrasCarreira()), _educacao, momento);
+
+        var resposta = (await servico.ObterAsync("3222", Query)).Valor!;
+
+        Assert.Equal(200, resposta.Indicadores.Single(i => i.Codigo == "saldo_12_meses").Valor);
+        Assert.Contains(resposta.Fontes, f => f.Nome == "Novo CAGED" && f.Periodo == "out/2025 a set/2026");
+    }
+
+    [Fact]
     public async Task Formacao_do_INEP_entra_no_veredito_e_nas_fontes()
     {
         _educacao.ObterFormacaoAsync("3222", Arg.Is<Localidade>(l => l.Codigo == "3136702"), Arg.Any<CancellationToken>()).Returns(

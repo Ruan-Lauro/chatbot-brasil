@@ -19,6 +19,8 @@ Regras obrigatórias:
 - Não dê conselho financeiro nem garanta resultados.
 - Fale dos dados desta profissão neste lugar: não acrescente dicas, conselhos ou conclusões gerais
   que não estejam nos fatos.
+- O motivo "Nos últimos 12 meses" fala do momento atual (CAGED); os outros, dos últimos anos (RAIS).
+  Não misture os dois períodos.
 - Se algum motivo trouxer um alerta (salto em um único ano, queda, perda para a inflação,
-  profissão rara no lugar), termine com ele, explicado de forma simples. Se não houver alerta,
+  profissão rara no lugar, momento atual contrário à tendência), termine com ele, explicado de forma simples. Se não houver alerta,
   termine resumindo o veredito. Não procure pontos negativos que não estejam nos motivos.

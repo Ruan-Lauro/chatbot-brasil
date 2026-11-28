@@ -1,0 +1,4 @@
+competênciamov;região;uf;município;seção;subclasse;saldomovimentação;cbo2002ocupação;categoria;graudeinstrução;idade;horascontratuais;raçacor;sexo;tipoempregador;tipoestabelecimento;tipomovimentação;tipodedeficiência;indtrabintermitente;indtrabparcial;salário;tamestabjan;indicadoraprendiz;origemdainformação;competênciadec;competênciaexc;indicadordeexclusão;indicadordeforadoprazo;unidadesaláriocódigo;valorsaláriofixo
+202509;3;35;355030;N;8121400;1;514320;111;5;47;44,00;1;1;0;1;97;0;1;0;1698,40;6;0;1;202509;202510;1;0;1;7,72
+202509;4;41;410690;F;4330403;-1;717020;101;7;43;44,00;3;1;0;1;31;0;0;0;2081,20;4;0;1;202509;202510;1;0;5;2081,20
+202509;1;15;150140;N;8111700;-1;514225;101;7;50;44,00;3;1;0;1;31;0;0;0;1586,67;6;0;1;202509;202510;1;0;5;1586,67

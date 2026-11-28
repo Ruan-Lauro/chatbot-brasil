@@ -159,4 +159,18 @@ public class AvaliadorSetorTests
 
         Assert.Contains("R$ 41.111 por ano", frase);
     }
+
+    [Fact]
+    public void Saldo_do_CAGED_do_setor_entra_como_motivo_sem_pontos()
+    {
+        var momento = ResultadoFonte<MomentoEmprego>.Sucesso(new MomentoEmprego(202510, 202609, 500, 450), "Novo CAGED", DateTimeOffset.UnixEpoch);
+
+        var sem = _avaliador.Avaliar(Cenario());
+        var com = _avaliador.Avaliar(Cenario() with { MomentoLocal = momento });
+
+        Assert.Equal(sem.Veredito!.Pontos, com.Veredito!.Pontos);
+        var indicador = com.Indicadores.Single(i => i.Codigo == "saldo_12_meses");
+        Assert.Equal(50, indicador.Valor);
+        Assert.Contains(com.Veredito.Motivos, m => m.StartsWith("Nos últimos 12 meses"));
+    }
 }

@@ -25,6 +25,10 @@ public sealed record DadosCarreira(
     string? FonteIpca,
     ResultadoFonte<DadosFormacao>? Formacao = null)
 {
+    /// <summary>Admissões e desligamentos dos últimos 12 meses no lugar e na área de cima (Novo CAGED).</summary>
+    public ResultadoFonte<MomentoEmprego>? MomentoLocal { get; init; }
+    public ResultadoFonte<MomentoEmprego>? MomentoAcima { get; init; }
+
     /// <summary>A ocupação tem curso superior correspondente (senão, a formação não entra na nota).</summary>
     public bool TemCursoSuperior => Formacao is not null;
 
@@ -139,6 +143,8 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         };
 
         var (tendencia, saltoEmprego) = AvaliarTendencia(d, baseTendencia, lugarBase, motivos, indicadores);
+        MomentoAtual.Adicionar(usaAreaAcima ? d.MomentoAcima : d.MomentoLocal, lugarBase, baseTendencia, tendencia,
+            motivos, indicadores, avisos);
         var salario = AvaliarSalarioRelativo(d, ultimoAno, motivos, indicadores);
         var (ganhoReal, saltoSalario) = AvaliarGanhoReal(d, baseTendencia, lugarBase, motivos, indicadores);
         var concentracao = AvaliarConcentracao(d, ultimoAno, volumeLocal, encolhendo: tendencia < 0, motivos, indicadores);

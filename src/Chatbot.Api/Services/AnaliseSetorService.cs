@@ -24,7 +24,8 @@ public sealed class AnaliseSetorService(
     IFonteEmprego fonteEmprego,
     IFonteDemografia fonteDemografia,
     IFonteRenda fonteRenda,
-    IAvaliador<DadosSetor> avaliador) : IAnaliseSetorService
+    IAvaliador<DadosSetor> avaliador,
+    IFonteMomento? fonteMomento = null) : IAnaliseSetorService
 {
     public async Task<ResultadoServico<AnaliseSetorResponse>> ObterAsync(
         string cnaeClasse, AnaliseQuery query, CancellationToken ct = default)
@@ -63,6 +64,11 @@ public sealed class AnaliseSetorService(
             pibBrasil = await fonteRenda.ObterPibAsync(Localidade.Brasil, ct);
         }
 
+        var momentoLocal = fonteMomento is null ? null : await fonteMomento.ObterSetorAsync(setor.CnaeClasse, area, ct);
+        var acimaMomento = Geografia.AreaAcima(area);
+        var momentoAcima = fonteMomento is null || acimaMomento is null ? null
+            : await fonteMomento.ObterSetorAsync(setor.CnaeClasse, acimaMomento, ct);
+
         var ultimoAno = local.Dados!.Vinculos.Ultimo?.Ano ?? 0; // série vazia: o avaliador responde "sem dados"
         var anos = ultimoAno > 0 ? query.AnosAte(ultimoAno) : query.Anos;
 
@@ -70,7 +76,10 @@ public sealed class AnaliseSetorService(
             setor, area, anos,
             local.Dados, superior?.Dados, brasil.Dados, totalLocal.Dados, totalBrasil.Dados,
             Dados(popLocal), Dados(popBrasil), Dados(pibLocal), Dados(pibBrasil),
-            local.Fonte, popLocal?.Fonte, pibLocal?.Fonte);
+            local.Fonte, popLocal?.Fonte, pibLocal?.Fonte)
+        {
+            MomentoLocal = momentoLocal, MomentoAcima = momentoAcima,
+        };
 
         var avaliacao = avaliador.Avaliar(dados);
         if (!avaliacao.DadosSuficientes)
@@ -80,6 +89,7 @@ public sealed class AnaliseSetorService(
         var fontes = new List<FonteDto> { local.ParaFonte(vinculos.Periodo) };
         if (popLocal is { TemDados: true }) fontes.Add(popLocal.ParaFonte(popLocal.Dados!.Periodo));
         if (pibLocal is { TemDados: true }) fontes.Add(pibLocal.ParaFonte(pibLocal.Dados!.Ultimo!.Ano.ToString()));
+        if (AnaliseCarreiraService.FonteDoMomento(avaliacao, momentoLocal, momentoAcima) is { } caged) fontes.Add(caged);
 
         return ResultadoServico<AnaliseSetorResponse>.Ok(new AnaliseSetorResponse(
             setor.ParaDto(),
