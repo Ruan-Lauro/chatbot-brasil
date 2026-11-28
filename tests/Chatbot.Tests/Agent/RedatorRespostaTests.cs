@@ -162,7 +162,7 @@ public class RedatorRespostaTests
     {
         var modelo = Substitute.For<IModeloLinguagem>();
         modelo.GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>())
-            .Returns(new RespostaModelo("Depende. Os empregos no setor crescem 3,0% ao ano em PI.", 1, 1, TimeSpan.Zero));
+            .Returns(new RespostaModelo("Depende. Os empregos no setor crescem 3,0% ao ano em PI, contra 1,6% no Brasil.", 1, 1, TimeSpan.Zero));
 
         var texto = await new RedatorResposta(modelo).RedigirSetorAsync("Vale a pena abrir uma padaria em Picos?", SetorPicos());
 
@@ -210,4 +210,43 @@ public class RedatorRespostaTests
 
         Assert.True((await new RedatorResposta(modelo).RedigirAsync("Vale a pena?", Amarelo())).GeradoPorIa);
     }
+
+    // ---- Avaliação: texto de negócio que não cita os números trocava o sentido das frases ----
+
+    private static AnaliseSetorResponse SetorPicosComMotivos() => SetorPicos() with
+    {
+        Veredito = SetorPicos().Veredito! with
+        {
+            Motivos =
+            [
+                "Empregos crescendo 3,0% ao ano em PI, mais que a média do Brasil (1,6% ao ano).",
+                "Em Picos (PI) há 4.335 habitantes para cada emprego formal no setor; no Brasil, 756: o setor é pequeno para o tamanho da população.",
+            ],
+        },
+    };
+
+    private static async Task<TextoRedigido> RedigirNegocio(string textoDaIa)
+    {
+        var modelo = Substitute.For<IModeloLinguagem>();
+        modelo.GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>())
+            .Returns(new RespostaModelo(textoDaIa, 1, 1, TimeSpan.Zero));
+        return await new RedatorResposta(modelo).RedigirSetorAsync("Vale a pena abrir uma padaria em Picos?", SetorPicosComMotivos());
+    }
+
+    [Fact]
+    public async Task Texto_de_negocio_sem_numeros_dos_motivos_e_descartado()
+    {
+        // Caso real (avaliação): "O setor em Picos está crescendo mais rápido que a média nacional" — sem número e no lugar errado.
+        var texto = await RedigirNegocio("Depende. O setor em Picos está crescendo mais rápido que a média nacional, mas o poder de compra é menor.");
+
+        Assert.False(texto.GeradoPorIa);
+    }
+
+    [Fact]
+    public async Task Texto_de_negocio_com_um_numero_so_e_descartado() =>
+        Assert.False((await RedigirNegocio("Depende. Os empregos crescem 3,0% ao ano no Piauí, mas há pouca renda.")).GeradoPorIa);
+
+    [Fact]
+    public async Task Texto_de_negocio_que_cita_dois_numeros_dos_motivos_e_aceito() =>
+        Assert.True((await RedigirNegocio("Depende. Os empregos crescem 3,0% ao ano no Piauí, e há 4.335 habitantes por emprego em Picos.")).GeradoPorIa);
 }

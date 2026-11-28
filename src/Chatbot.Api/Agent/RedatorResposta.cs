@@ -42,7 +42,14 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
     public Task<TextoRedigido> RedigirSetorAsync(
         string pergunta, AnaliseSetorResponse analise, EmpresaDto? empresa = null, int maxTokens = 450, CancellationToken ct = default) =>
         RedigirAsync("redacao_negocio", pergunta, MontarFatos(analise, empresa), TextoPadrao(analise), maxTokens, ct,
-            AberturasDeOutroVeredito(analise.Veredito!.Nivel));
+            AberturasDeOutroVeredito(analise.Veredito!.Nivel), motivosParaCitar: string.Join(" ", analise.Veredito.Motivos));
+
+    /// <summary>
+    /// Avaliação: nos textos de negócio que não citavam números, a IA trocava o sentido das frases
+    /// ("mais empregos do que pessoas", "o setor em Picos cresce" quando era o Piauí). Citar os
+    /// números dos motivos prende o texto aos fatos: o de negócio precisa citar pelo menos dois.
+    /// </summary>
+    public const int MinimoNumerosCitadosNegocio = 2;
 
     /// <summary>Frase com que a resposta de negócio começa, conforme o veredito calculado.</summary>
     public static string AberturaNegocio(string nivel) => nivel switch
@@ -62,7 +69,8 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
 
     private async Task<TextoRedigido> RedigirAsync(
         string prompt, string pergunta, string fatos, string textoPadrao, int maxTokens, CancellationToken ct,
-        IReadOnlyList<string>? frasesProibidas = null, IReadOnlyList<string>? proibidasNaAbertura = null)
+        IReadOnlyList<string>? frasesProibidas = null, IReadOnlyList<string>? proibidasNaAbertura = null,
+        string? motivosParaCitar = null)
     {
         try
         {
@@ -86,6 +94,17 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
             {
                 logger?.LogWarning("Texto da IA descartado: a primeira frase (\"{Abertura}\") traz \"{Marca}\", de outro veredito.", abertura, marca);
                 return new TextoRedigido(textoPadrao, false, []);
+            }
+
+            if (motivosParaCitar is not null)
+            {
+                var minimo = Math.Min(MinimoNumerosCitadosNegocio, ValidadorNumeros.NumerosCitaveis(motivosParaCitar));
+                var citados = ValidadorNumeros.NumerosCitados(texto, motivosParaCitar);
+                if (citados < minimo)
+                {
+                    logger?.LogWarning("Texto da IA descartado: cita {Citados} número(s) dos motivos, mínimo {Minimo}.", citados, minimo);
+                    return new TextoRedigido(textoPadrao, false, []);
+                }
             }
 
             var rejeitados = ValidadorNumeros.NumerosNaoAutorizados(texto, fatos);
