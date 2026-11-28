@@ -1,4 +1,4 @@
-# Roda o build e os testes a cada push e pull request.
+# Roda o build e os testes da API (.NET) e da tela (React) a cada push e pull request.
 # Os testes não usam internet, banco nem IA real (fixtures + EF Core InMemory), então rodam em ~1 s.
 name: CI
 
@@ -20,3 +20,24 @@ jobs:
         run: dotnet build --no-restore --configuration Release
       - name: Testar
         run: dotnet test --no-build --configuration Release --logger "console;verbosity=normal"
+
+  tela:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Instalar
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Testar
+        run: npm test
+      - name: Compilar
+        run: npm run build

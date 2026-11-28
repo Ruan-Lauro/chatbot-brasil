@@ -54,10 +54,12 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
 
     /// <returns>null quando a IA não devolveu um JSON utilizável.</returns>
     /// <exception cref="ModeloIndisponivelException">A IA está fora do ar.</exception>
-    public async Task<IntencaoExtraida?> ExtrairAsync(string pergunta, CancellationToken ct = default)
+    /// <param name="contexto">Resumo da conversa até aqui, para a IA entender uma continuação.</param>
+    public async Task<IntencaoExtraida?> ExtrairAsync(string pergunta, CancellationToken ct = default, string? contexto = null)
     {
+        var mensagem = string.IsNullOrWhiteSpace(contexto) ? pergunta : contexto + (char)10 + "Nova pergunta: " + pergunta;
         var resposta = await modelo.GerarAsync(
-            new PedidoModelo(Prompts.Ler("extracao"), [new MensagemModelo("user", pergunta)], Esquema, MaxTokens: 200), ct);
+            new PedidoModelo(Prompts.Ler("extracao"), [new MensagemModelo("user", mensagem)], Esquema, MaxTokens: 200), ct);
 
         return Interpretar(resposta.Texto, pergunta);
     }

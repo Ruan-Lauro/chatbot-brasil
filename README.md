@@ -1,6 +1,6 @@
 # Vale a pena?
 
-Chat que responde, em linguagem simples, se **vale a pena trabalhar numa profissão** ou **abrir um
+Chatbot que responde, em linguagem simples, se **vale a pena trabalhar numa profissão** ou **abrir um
 tipo de negócio** numa cidade, estado, região ou no Brasil — com dados públicos oficiais.
 
 > "Vale a pena ser técnico de enfermagem em Juiz de Fora?"
@@ -10,6 +10,10 @@ tipo de negócio** numa cidade, estado, região ou no Brasil — com dados públ
 Projeto de portfólio do curso de Programação Orientada a Objetos (Senac), em C# / .NET 10.
 
 ## Como funciona
+
+A conversa pode ser **guiada** (botões: profissão ou negócio → lugar → o que quer saber, com busca
+nos catálogos oficiais) ou **livre**, e mantém o contexto: depois de uma resposta, "e em Teresina?"
+ou "e técnico de enfermagem?" continuam o mesmo assunto.
 
 1. A **IA entende a pergunta** e devolve um JSON validado (profissão, negócio, lugar, período).
 2. O **código em C# busca os dados e calcula tudo**: tendência do emprego, salário real,
@@ -43,8 +47,18 @@ docker compose up -d
 dotnet run --project src/Chatbot.Api --launch-profile http
 ```
 
-Abra **http://localhost:5029** (tela do chat) ou **http://localhost:5029/swagger** (API).
-Os testes rodam com `dotnet test` (sem internet, banco ou IA real).
+A tela do chat (React + TypeScript + Tailwind, pasta `web/`) precisa de Node.js 24. Para gerá-la
+dentro da API e abrir em **http://localhost:5029**:
+
+```powershell
+cd web; npm install; npm run build
+```
+
+Para desenvolver a tela com recarga automática, rode `npm run dev` em `web/` e abra
+http://localhost:5173 (as chamadas para `/api` vão para a API em 5029). A API fica em
+**http://localhost:5029/swagger**.
+
+Testes: `dotnet test` (API) e `npm test` em `web/` (tela). Nenhum usa internet, banco ou IA real.
 
 ## Documentação
 

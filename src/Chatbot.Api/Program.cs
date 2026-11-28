@@ -258,8 +258,16 @@ app.UseSwaggerUI(o =>                                    // tela de testes em /s
 app.MapScalarApiReference(o => o.WithTitle("Vale a pena? — API")); // alternativa em /scalar
 
 app.UseHttpsRedirection();
-app.UseDefaultFiles();   // "/" abre wwwroot/index.html, a tela do chat
-app.UseStaticFiles();
+app.UseStaticFiles();    // tela do chat em React (web/), gerada com `npm run build` dentro do wwwroot
+
+// "/" abre a tela. Sem o build do React, explica como gerar, em vez de um 404.
+app.MapGet("/", (IWebHostEnvironment ambiente) =>
+{
+    var tela = ambiente.WebRootFileProvider.GetFileInfo("index.html");
+    return tela is { Exists: true, PhysicalPath: not null }
+        ? Results.File(tela.PhysicalPath, "text/html; charset=utf-8")
+        : Results.Content(TelaNaoGerada, "text/html; charset=utf-8");
+}).ExcludeFromDescription();
 app.UseRateLimiter();
 app.MapControllers();
 app.MapHealthChecks("/health");
@@ -267,4 +275,13 @@ app.MapHealthChecks("/health");
 app.Run();
 
 /// <summary>Visível para os testes de ponta a ponta (WebApplicationFactory).</summary>
-public partial class Program;
+public partial class Program
+{
+    /// <summary>Página mostrada em "/" quando a tela em React ainda não foi gerada.</summary>
+    private const string TelaNaoGerada =
+        "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Vale a pena?</title></head>" +
+        "<body style=\"font-family:system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem\">" +
+        "<h1>Vale a pena?</h1><p>A API está no ar, mas a tela do chat ainda não foi gerada. Na pasta <code>web</code>, rode " +
+        "<code>npm install</code> e <code>npm run build</code> (ou <code>npm run dev</code> para desenvolver em " +
+        "http://localhost:5173).</p><p>A API pode ser testada em <a href=\"/swagger\">/swagger</a>.</p></body></html>";
+}

@@ -8,9 +8,11 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 
 ## Comandos
 - Banco: `docker compose up -d` (PostgreSQL na porta **5433**; a 5432 é do Postgres instalado no Windows)
-- API: `dotnet run --project src/Chatbot.Api --launch-profile http` → http://localhost:5029 (tela do chat em `/`, `wwwroot/`)
+- API: `dotnet run --project src/Chatbot.Api --launch-profile http` → http://localhost:5029
+- Tela (React + TS + Tailwind, pasta `web/`): `npm run build` gera no `wwwroot` da API (não versionado);
+  `npm run dev` → http://localhost:5173 com proxy de `/api` para 5029; testes com `npm test` (Vitest)
   (Swagger para testar em `/swagger`, alternativa em `/scalar`; na 1ª execução aplica migrations e carrega municípios/ocupações)
-- Testes: `dotnet test` (pare a API antes: o executável em uso trava o build)
+- Testes: `dotnet test` (pare a API antes: o executável em uso trava o build) e `npm test` em `web/`
 - Importar o Censo da Educação Superior (INEP): `dotnet run --project src/Chatbot.Api -- importar-inep <zip>`
   (zip dos microdados do site do INEP; importa em ~16 s e substitui o ano; hoje há 2019–2024)
 - Importar o Novo CAGED: `dotnet run --project src/Chatbot.Api -- importar-caged <pasta com os .7z>`
@@ -84,6 +86,12 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - Exemplos dentro dos prompts induzem a IA (ex.: "enfermeira → Enfermeiro" fez trocar a profissão):
   evitar exemplos que se pareçam com perguntas reais.
 - Chaves de API ficam em `user-secrets`, nunca no Git.
+
+## Tela (web/)
+- Roteiro da conversa em `web/src/conversa/fluxo.ts` (funções puras, testadas em `fluxo.test.ts`).
+- Cada pergunta vai com `ContextoConversa` (entendimento da resposta anterior); o `AgenteChat`
+  completa com ele o que a pergunta nova não disser. A cidade da IA só vale se estiver na pergunta nova.
+- Sugestões prontas usam códigos conferidos no catálogo (CBO/CNAE); textos da API nunca como HTML.
 
 ## Como trabalhar
 - **TDD**: escrever o teste primeiro (xUnit + NSubstitute), depois o código.
