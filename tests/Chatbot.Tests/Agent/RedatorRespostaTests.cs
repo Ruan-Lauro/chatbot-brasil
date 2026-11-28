@@ -168,4 +168,46 @@ public class RedatorRespostaTests
 
         Assert.True(texto.GeradoPorIa);
     }
+
+    // ---- Avaliação: abertura da carreira que contradiz o veredito ----
+
+    private static AnaliseCarreiraResponse Amarelo() => Analise() with
+    {
+        Veredito = new VereditoDto("amarelo", "Depende", 0, "alta", ["Empregos crescendo 28,9% ao ano em Picos (PI), mais que a média do Brasil (5,3% ao ano)."]),
+    };
+
+    [Theory]
+    [InlineData("verde", "Sim, parece uma boa aposta")]
+    [InlineData("amarelo", "Depende")]
+    [InlineData("vermelho", "Exige cuidado")]
+    public void Fatos_de_carreira_dizem_com_que_frase_comecar(string nivel, string abertura)
+    {
+        var analise = Analise() with { Veredito = Analise().Veredito! with { Nivel = nivel } };
+
+        Assert.Contains($"Comece com: \"{abertura}", RedatorResposta.MontarFatos(analise));
+    }
+
+    [Theory]
+    [InlineData("Sim, parece uma boa aposta para o emprego crescer. Empregos crescendo 28,9% ao ano.")]
+    [InlineData("Depende, pois o cenário atual exige cuidado. Empregos crescendo 28,9% ao ano.")]
+    public async Task Carreira_com_primeira_frase_de_outro_veredito_e_descartada(string textoDaIa)
+    {
+        var modelo = Substitute.For<IModeloLinguagem>();
+        modelo.GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>())
+            .Returns(new RespostaModelo(textoDaIa, 1, 1, TimeSpan.Zero));
+
+        var texto = await new RedatorResposta(modelo).RedigirAsync("Vale a pena?", Amarelo());
+
+        Assert.False(texto.GeradoPorIa);
+    }
+
+    [Fact]
+    public async Task Carreira_pode_falar_de_cuidado_depois_da_primeira_frase()
+    {
+        var modelo = Substitute.For<IModeloLinguagem>();
+        modelo.GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>())
+            .Returns(new RespostaModelo("Depende. Empregos crescendo 28,9% ao ano, mas a confiança baixa exige cuidado.", 1, 1, TimeSpan.Zero));
+
+        Assert.True((await new RedatorResposta(modelo).RedigirAsync("Vale a pena?", Amarelo())).GeradoPorIa);
+    }
 }

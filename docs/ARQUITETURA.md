@@ -264,6 +264,14 @@ erDiagram
         int admissoes
         int desligamentos
     }
+    uso_ia {
+        date dia PK "horário de Brasília"
+        varchar modelo PK "ex.: Anthropic/claude-haiku-5-5"
+        int chamadas
+        bigint tokens_entrada
+        bigint tokens_saida
+        numeric custo_usd "estimado pela tabela de preços"
+    }
 ```
 
 - `municipio_ref` (5.571 linhas), `ocupacao_ref` (2.694) e `setor_ref` (1.300 subclasses CNAE) são carregadas
@@ -343,18 +351,18 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **567 testes**, que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **605 testes**, que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
 |---|---|---|
-| Models | 179 | Regras puras: validação de códigos (município, CBO, CNAE, CNPJ com dígito verificador), CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-paras (curso → ocupação, nome popular → CNAE), estados e regiões, período citado na pergunta, nomes populares de profissão, meses do CAGED |
+| Models | 181 | Regras puras: validação de códigos (município, CBO, CNAE, CNPJ com dígito verificador), CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-paras (curso → ocupação, nome popular → CNAE), estados e regiões, período citado na pergunta, nomes populares de profissão, meses do CAGED |
 | DTOs | 19 | Validação das requisições (`DataAnnotations` e `IValidatableObject`) |
 | Integrations | 69 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitores dos microdados do INEP e do CAGED (amostras com linhas reais) |
 | Data | 38 | Busca por nome (municípios, ocupações e setores), formação e saldo do CAGED com EF Core InMemory |
 | Services | 130 | Calculadora, tendência, momento atual (CAGED), avaliadores de carreira e de setor, importação do INEP e do CAGED (.7z de amostra) e casos de uso com fontes falsas (NSubstitute) |
-| Agent | 97 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (carreira, negócio e CNPJ) |
-| Api | 35 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON, chat e troca de provedor de IA |
+| Agent | 130 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números, teto de gasto, conferência da avaliação e o fluxo do agente com IA falsa (carreira, negócio e CNPJ) |
+| Api | 38 | API inteira em memória (`WebApplicationFactory`): rotas, tela do chat, status HTTP, JSON, chat e troca de provedor de IA |
 
 ```powershell
 dotnet test
@@ -491,9 +499,50 @@ flowchart LR
   mesma área da tendência (a área de cima quando o lugar tem poucos empregos), para o alerta
   comparar coisas iguais.
 
+## Vitrine e publicação (Fase 6)
+
+```mermaid
+flowchart LR
+    U["Navegador"] -->|"GET /"| W["wwwroot<br/>index.html · app.js · estilo.css<br/>(Chart.js)"]
+    U -->|"POST /api/v1/chat"| RL["Limite por IP<br/>(30 perguntas/hora)"]
+    RL --> AG["AgenteChat"]
+    AG --> T["ModeloComTetoDeGasto<br/>(Decorator)"]
+    T -->|"gasto do dia < teto"| IA["Ollama ou Anthropic"]
+    T --> U2[("uso_ia<br/>tokens e custo por dia")]
+```
+
+- **Tela:** página estática servida pela própria API (`UseDefaultFiles` + `UseStaticFiles`), sem
+  outro projeto para publicar. Mostra veredito, texto, motivos, gráficos das séries (emprego e
+  salário ano a ano, que agora vêm no `ChatResponse.Series`), todos os números, fontes e avisos.
+  Todo texto da API entra com `textContent`, nunca `innerHTML`.
+- **Teto de gasto:** `ModeloComTetoDeGasto` envolve o modelo de IA (mesmo padrão Decorator do
+  cache). Antes de cada chamada soma o gasto do dia (horário de Brasília) na tabela `uso_ia`; no
+  teto (`Ia:TetoDiarioUsd`, padrão US$ 2), não chama a IA e o chat responde 503 explicando o
+  limite, enquanto as rotas de análise (que não usam IA) continuam funcionando. Depois de cada
+  chamada, grava tokens e custo pela tabela de preços oficial (`PrecosIa`; IA local = US$ 0).
+- **Limite por IP:** `RateLimiter` do ASP.NET Core, 30 perguntas por hora (`Chat:PerguntasPorHora`).
+  Atrás do proxy da hospedagem, `Publicacao:AtrasDeProxy=true` liga o `UseForwardedHeaders`
+  para o limite usar o IP real de quem pergunta.
+- **Avaliação da IA:** `avaliacao/perguntas.json` (30 perguntas com gabarito) e o comando
+  `avaliar-chat`, que roda o chat de verdade e grava `docs/AVALIACAO.md`.
+- **CI:** `.github/workflows/ci.yml` compila e roda os testes a cada push (não precisam de
+  internet, banco nem IA).
+- **Imagem:** `Dockerfile` em duas etapas (SDK para compilar, ASP.NET para rodar), porta 8080,
+  usuário sem privilégios. Configuração por variáveis de ambiente:
+
+| Variável | Para quê |
+|---|---|
+| `ConnectionStrings__Postgres` | Banco PostgreSQL de produção |
+| `Ia__Provedor=Anthropic` e `ANTHROPIC_API_KEY` | IA na nuvem (a IA local não roda em hospedagem comum) |
+| `Ia__ModeloAnthropic` | Ex.: `claude-haiku-5-5` para custo menor |
+| `Ia__TetoDiarioUsd` | Teto diário de gasto com a IA |
+
+  Os dados importados (INEP e CAGED) precisam ser importados também no banco de produção,
+  rodando os comandos `importar-inep` e `importar-caged` com a connection string de produção.
+
 ### Próximos passos da arquitetura
 
-- Teto diário de gasto com IA (tabela `uso_ia`).
+- Publicar numa hospedagem com PostgreSQL e ligar a IA da Anthropic.
 
 ## Como rodar
 

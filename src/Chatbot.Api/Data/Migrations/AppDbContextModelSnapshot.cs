@@ -365,6 +365,39 @@ namespace Chatbot.Api.Data.Migrations
 
                     b.ToTable("setor_ref", (string)null);
                 });
+
+            modelBuilder.Entity("Chatbot.Api.Data.Entities.UsoIa", b =>
+                {
+                    b.Property<DateOnly>("Dia")
+                        .HasColumnType("date")
+                        .HasColumnName("dia");
+
+                    b.Property<string>("Modelo")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modelo");
+
+                    b.Property<int>("Chamadas")
+                        .HasColumnType("integer")
+                        .HasColumnName("chamadas");
+
+                    b.Property<decimal>("CustoUsd")
+                        .HasPrecision(12, 6)
+                        .HasColumnType("numeric(12,6)")
+                        .HasColumnName("custo_usd");
+
+                    b.Property<long>("TokensEntrada")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tokens_entrada");
+
+                    b.Property<long>("TokensSaida")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tokens_saida");
+
+                    b.HasKey("Dia", "Modelo");
+
+                    b.ToTable("uso_ia", (string)null);
+                });
 #pragma warning restore 612, 618
         }
     }

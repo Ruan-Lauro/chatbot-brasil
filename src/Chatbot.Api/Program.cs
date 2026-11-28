@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using System.Threading.RateLimiting;
 using Chatbot.Api.Agent;
 using Chatbot.Api.Configuration;
@@ -82,6 +83,7 @@ builder.Services.AddScoped<IFonteMomento, FonteMomentoBanco>();      // Novo CAG
 builder.Services.AddScoped<CargaReferenciaService>();
 builder.Services.AddScoped<ImportacaoCensoSuperiorService>();
 builder.Services.AddScoped<ImportacaoCagedService>();
+builder.Services.AddSingleton<AvaliacaoChatService>();
 builder.Services.AddScoped<BuscaService>();
 builder.Services.AddScoped<PerfilMunicipioService>();
 builder.Services.AddScoped<EmpregoOcupacaoService>();
@@ -106,17 +108,26 @@ if (string.Equals(provedorIa, "Anthropic", StringComparison.OrdinalIgnoreCase))
             ? new Anthropic.AnthropicClient { Timeout = TimeSpan.FromSeconds(ia.TimeoutSegundos) }
             : new Anthropic.AnthropicClient { ApiKey = ia.ChaveAnthropic, Timeout = TimeSpan.FromSeconds(ia.TimeoutSegundos) };
     });
-    builder.Services.AddScoped<IModeloLinguagem, AnthropicModeloLinguagem>();
+    builder.Services.AddScoped<AnthropicModeloLinguagem>();
 }
 else
 {
-    builder.Services.AddHttpClient<IModeloLinguagem, OllamaModeloLinguagem>((sp, http) =>
+    builder.Services.AddHttpClient<OllamaModeloLinguagem>((sp, http) =>
     {
         var ia = sp.GetRequiredService<IOptions<IaOptions>>().Value;
         http.BaseAddress = new Uri(ia.UrlOllama);
         http.Timeout = TimeSpan.FromSeconds(ia.TimeoutSegundos);
     });
 }
+
+// Decorator: registra tokens e custo de cada chamada (tabela uso_ia) e para no teto diário (Ia:TetoDiarioUsd).
+var usaAnthropic = string.Equals(provedorIa, "Anthropic", StringComparison.OrdinalIgnoreCase);
+builder.Services.AddScoped<IRegistroUsoIa, RegistroUsoIaBanco>();
+builder.Services.AddScoped<IModeloLinguagem>(sp => new ModeloComTetoDeGasto(
+    usaAnthropic ? sp.GetRequiredService<AnthropicModeloLinguagem>() : sp.GetRequiredService<OllamaModeloLinguagem>(),
+    sp.GetRequiredService<IRegistroUsoIa>(),
+    sp.GetRequiredService<IOptions<IaOptions>>().Value.TetoDiarioUsd,
+    sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<ExtratorIntencao>();
 builder.Services.AddScoped<RedatorResposta>();
 builder.Services.AddScoped<AgenteChat>();
@@ -203,21 +214,52 @@ if (args is ["importar-caged", var pasta, ..])
     return;
 }
 
+// Comando de linha: roda as perguntas de avaliação no chat com a IA configurada e grava o relatório.
+//   dotnet run --project src/Chatbot.Api -- avaliar-chat avaliacao/perguntas.json docs/AVALIACAO.md
+if (args is ["avaliar-chat", var arquivoPerguntas, var arquivoRelatorio, ..])
+{
+    var avaliacao = app.Services.GetRequiredService<AvaliacaoChatService>();
+    var resultados = await avaliacao.RodarAsync(AvaliacaoChatService.LerCasos(arquivoPerguntas));
+    using (var escopo = app.Services.CreateScope())
+    {
+        var nomeModelo = escopo.ServiceProvider.GetRequiredService<IModeloLinguagem>().Nome;
+        var relatorio = Chatbot.Api.Agent.Avaliacao.ConferenciaResposta.Relatorio(
+            resultados, nomeModelo, app.Services.GetRequiredService<TimeProvider>().GetUtcNow());
+        await File.WriteAllTextAsync(arquivoRelatorio, relatorio);
+    }
+    app.Logger.LogInformation("Avaliação: {Acertos} de {Total} sem falhas. Relatório em {Arquivo}.",
+        resultados.Count(r => r.Passou), resultados.Count, arquivoRelatorio);
+    return;
+}
+
+// Atrás do proxy da hospedagem, o IP de quem pergunta vem em X-Forwarded-For: sem isto, o limite
+// de perguntas por IP contaria todo mundo como um só (o IP do proxy).
+if (app.Configuration.GetValue("Publicacao:AtrasDeProxy", false))
+{
+    var encaminhados = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    };
+    encaminhados.KnownIPNetworks.Clear(); // o proxy da plataforma tem IP variável
+    encaminhados.KnownProxies.Clear();
+    app.UseForwardedHeaders(encaminhados);
+}
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-if (app.Environment.IsDevelopment())
+// Documentação da API pública também na versão publicada: é um projeto de portfólio.
+app.MapOpenApi();                                        // contrato em /openapi/v1.json
+app.UseSwaggerUI(o =>                                    // tela de testes em /swagger
 {
-    app.MapOpenApi();                                    // contrato em /openapi/v1.json
-    app.UseSwaggerUI(o =>                                // tela de testes em /swagger
-    {
-        o.SwaggerEndpoint("/openapi/v1.json", "Vale a pena? v1");
-        o.DocumentTitle = "Vale a pena? — Swagger";
-    });
-    app.MapScalarApiReference(o => o.WithTitle("Vale a pena? — API")); // alternativa em /scalar
-}
+    o.SwaggerEndpoint("/openapi/v1.json", "Vale a pena? v1");
+    o.DocumentTitle = "Vale a pena? — Swagger";
+});
+app.MapScalarApiReference(o => o.WithTitle("Vale a pena? — API")); // alternativa em /scalar
 
 app.UseHttpsRedirection();
+app.UseDefaultFiles();   // "/" abre wwwroot/index.html, a tela do chat
+app.UseStaticFiles();
 app.UseRateLimiter();
 app.MapControllers();
 app.MapHealthChecks("/health");

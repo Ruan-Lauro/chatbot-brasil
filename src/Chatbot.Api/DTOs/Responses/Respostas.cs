@@ -59,7 +59,8 @@ public sealed record ChatResponse(
     IReadOnlyList<string> Avisos,
     SugestaoDto? Sugestao,              // preenchido quando DadosSuficientes = false
     bool TextoGeradoPorIa,              // false = texto padrão montado pelo código
-    string? Modelo);
+    string? Modelo,
+    IReadOnlyList<SerieDto>? Series = null); // emprego e salário ano a ano, para os gráficos da tela
 
 public sealed record AnaliseCarreiraResponse(
     OcupacaoDto Ocupacao,

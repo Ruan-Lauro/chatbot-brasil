@@ -57,6 +57,9 @@ public sealed class IaOptions
 
     /// <summary>Limite de tokens do texto final (controla tamanho e custo).</summary>
     public int MaxTokensResposta { get; init; } = 450;
+
+    /// <summary>Gasto máximo por dia com a IA paga, em dólares (estimado pelos tokens). A IA local não conta.</summary>
+    public decimal TetoDiarioUsd { get; init; } = 2m;
 }
 
 public sealed class FonteOptions

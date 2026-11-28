@@ -59,6 +59,13 @@ public sealed class AgenteChat(
         {
             intencao = await extrator.ExtrairAsync(pedido.Pergunta, ct);
         }
+        catch (TetoDeGastoAtingidoException ex)
+        {
+            logger.LogWarning("{Mensagem}", ex.Message);
+            return ResultadoServico<ChatResponse>.Indisponivel(
+                "O chat atingiu o limite diário de uso da IA. Volte amanhã ou use as rotas de análise, " +
+                "que não usam IA: GET /api/v1/ocupacoes/{cbo}/analise e GET /api/v1/setores/{cnae}/analise.");
+        }
         catch (ModeloIndisponivelException ex)
         {
             logger.LogWarning(ex, "IA indisponível na extração.");
@@ -152,7 +159,8 @@ public sealed class AgenteChat(
 
         return Ok(new ChatResponse(
             resposta, true, entendimento, dados.Veredito, dados.Indicadores, dados.Fontes,
-            [.. dados.Avisos, .. avisosDoLugar, AvisoEducativo], null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null));
+            [.. dados.Avisos, .. avisosDoLugar, AvisoEducativo], null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null,
+            dados.Series));
     }
 
     /// <summary>
@@ -242,7 +250,7 @@ public sealed class AgenteChat(
             : texto.Texto;
 
         return Ok(new ChatResponse(resposta, true, entendimento, dados.Veredito, dados.Indicadores, dados.Fontes, avisos,
-            null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null));
+            null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null, dados.Series));
     }
 
     /// <summary>

@@ -13,6 +13,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<CursoPublicoRef> CursosPublicos => Set<CursoPublicoRef>();
     public DbSet<CagedOcupacaoMes> CagedOcupacoes => Set<CagedOcupacaoMes>();
     public DbSet<CagedSetorMes> CagedSetores => Set<CagedSetorMes>();
+    public DbSet<UsoIa> UsosIa => Set<UsoIa>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -122,6 +123,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(c => c.Admissoes).HasColumnName("admissoes");
             e.Property(c => c.Desligamentos).HasColumnName("desligamentos");
             e.HasIndex(c => new { c.Classe, c.Competencia });
+        });
+
+        modelBuilder.Entity<UsoIa>(e =>
+        {
+            e.ToTable("uso_ia");
+            e.HasKey(u => new { u.Dia, u.Modelo });
+            e.Property(u => u.Dia).HasColumnName("dia");
+            e.Property(u => u.Modelo).HasColumnName("modelo").HasMaxLength(100);
+            e.Property(u => u.Chamadas).HasColumnName("chamadas");
+            e.Property(u => u.TokensEntrada).HasColumnName("tokens_entrada");
+            e.Property(u => u.TokensSaida).HasColumnName("tokens_saida");
+            e.Property(u => u.CustoUsd).HasColumnName("custo_usd").HasPrecision(12, 6);
         });
     }
 }

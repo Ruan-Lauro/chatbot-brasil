@@ -41,6 +41,27 @@ public class ExtratorIntencaoTests
     }
 
     [Fact]
+    public async Task Negocio_sem_negocio_nem_CNPJ_mas_com_profissao_vira_carreira()
+    {
+        // Avaliação: "Está contratando operador de caixa em Fortaleza agora?" virou "negócio" sem setor.
+        ModeloResponde("""{"intencao":"negocio","ocupacoes":["operador de caixa"],"setor":null,"municipio":"Fortaleza","uf":"CE","anos":null}""");
+
+        var intencao = await Extrair("Está contratando operador de caixa em Fortaleza agora?");
+
+        Assert.Equal(TipoIntencao.Carreira, intencao!.Tipo);
+    }
+
+    [Fact]
+    public async Task Negocio_com_nome_popular_na_pergunta_continua_negocio()
+    {
+        ModeloResponde("""{"intencao":"negocio","ocupacoes":["padeiro"],"setor":null,"municipio":"Picos","uf":"PI","anos":null}""");
+
+        var intencao = await Extrair("Vale a pena abrir uma padaria em Picos?");
+
+        Assert.Equal(TipoIntencao.Negocio, intencao!.Tipo);
+    }
+
+    [Fact]
     public async Task Anos_citados_na_pergunta_sao_lidos_pelo_codigo_e_nao_pela_conta_da_IA()
     {
         // Caso real: "De 2020 a 2026" → a IA calculou anos = 6, e a análise foi de 2019 a 2025.
