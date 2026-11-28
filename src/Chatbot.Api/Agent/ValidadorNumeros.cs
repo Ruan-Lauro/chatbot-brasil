@@ -22,9 +22,32 @@ public static partial class ValidadorNumeros
             .ToList();
     }
 
-    private static bool Autorizado(decimal valor, List<decimal> autorizados) =>
-        valor <= LimiteContagem ||
+    /// <summary>
+    /// Quantos números diferentes dos <paramref name="motivos"/> aparecem no texto (aceitando
+    /// arredondamento). Anos e contagens pequenas ("12 meses") não contam.
+    /// </summary>
+    public static int NumerosCitados(string texto, string motivos)
+    {
+        var citaveis = Citaveis(motivos).ToList();
+        return Citaveis(texto).Where(n => Autorizado(n, citaveis, aceitarContagem: false)).Distinct().Count();
+    }
+
+    /// <summary>Quantos números diferentes os motivos oferecem para citar.</summary>
+    public static int NumerosCitaveis(string motivos) => Citaveis(motivos).Distinct().Count();
+
+    private static IEnumerable<decimal> Citaveis(string texto) =>
+        RegexNumero().Matches(texto)
+            .Where(m => !EhAnoOuContagem(m.Value))
+            .Select(m => Converter(m.Value));
+
+    private static bool EhAnoOuContagem(string numero) =>
+        int.TryParse(numero, out var inteiro) && (inteiro <= 12 || inteiro is >= 1900 and <= 2100);
+
+    private static bool Autorizado(decimal valor, List<decimal> autorizados, bool aceitarContagem) =>
+        (aceitarContagem && valor <= LimiteContagem) ||
         autorizados.Any(a => a == valor || Math.Round(a, 0) == valor || Math.Round(a, 1) == valor);
+
+    private static bool Autorizado(decimal valor, List<decimal> autorizados) => Autorizado(valor, autorizados, aceitarContagem: true);
 
     /// <summary>
     /// "3.448,52" → 3448,52 · "5.958" → 5958 · "4,9" e "4.9" → 4,9.

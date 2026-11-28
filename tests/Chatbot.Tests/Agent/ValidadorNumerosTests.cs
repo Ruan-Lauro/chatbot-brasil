@@ -56,4 +56,24 @@ public class ValidadorNumerosTests
     {
         Assert.Equal((decimal)esperado, ValidadorNumeros.Converter(texto));
     }
+
+    // ---- Números dos motivos citados no texto (negócio) ----
+
+    private const string Motivos =
+        "Empregos crescendo 3,0% ao ano em PI, mais que a média do Brasil (1,6% ao ano). " +
+        "Em Picos (PI) há 4.335 habitantes para cada emprego formal no setor; no Brasil, 756. " +
+        "O PIB por habitante em Picos (PI) é de R$ 28.491 por ano (2023).";
+
+    [Theory]
+    [InlineData("Depende. O setor em Picos está crescendo e o poder de compra é menor.", 0)]
+    [InlineData("Depende. Os empregos crescem 3,0% ao ano no Piauí.", 1)]
+    [InlineData("Depende. Há 4.335 habitantes por emprego, contra 756 no Brasil.", 2)]
+    [InlineData("Depende. Cresce 3,0% ao ano e 3,0% de novo.", 1)]          // o mesmo número conta uma vez
+    [InlineData("Depende. O PIB por habitante de 2023 é baixo.", 0)]         // ano não conta como número citado
+    public void Conta_os_numeros_dos_motivos_citados_no_texto(string texto, int esperado) =>
+        Assert.Equal(esperado, ValidadorNumeros.NumerosCitados(texto, Motivos));
+
+    [Fact]
+    public void Numeros_disponiveis_nos_motivos_ignoram_anos_e_contagens() =>
+        Assert.Equal(5, ValidadorNumeros.NumerosCitaveis(Motivos)); // 3,0 · 1,6 · 4.335 · 756 · 28.491
 }
