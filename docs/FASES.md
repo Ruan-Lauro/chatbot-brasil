@@ -19,11 +19,11 @@ números e admitindo quando não há dados suficientes.
 | 0 | Base | Dados públicos chegando, com cache e busca por nome | ✅ Concluída |
 | 1 | Cérebro | Veredito calculado por regras, sem IA | ✅ Concluída |
 | 2 | Agente | Chat: a IA entende a pergunta e explica o veredito | ✅ Concluída (IA local) |
-| 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | 🟡 Implementada; **sem chave da API enviada**, então não testada com a IA real; falta o teto de gasto |
+| 2b | Agente na nuvem | Mesmo chat com a API da Anthropic, para a versão pública | 🟡 Implementada, com teto de gasto (Fase 6); **sem chave da API enviada**, então não testada com a IA real |
 | 3 | Educação | Quantas pessoas se formam na área (concorrência) e onde estudar de graça | ✅ Concluída (Censos Superiores 2019–2024) |
 | 4 | Negócio | Análise de setor e de CNPJ ("vale a pena abrir aqui?") | ✅ Concluída |
 | 5 | Agora | Contratações e demissões dos últimos 12 meses | ✅ Concluída (CAGED out/2025 a set/2026, sem pontos) |
-| 6 | Vitrine | Tela com gráficos, avaliação da IA e publicação | ⏳ |
+| 6 | Vitrine | Tela com gráficos, avaliação da IA e publicação | 🟡 Tela, proteções, avaliação, CI e Docker prontos; falta publicar |
 
 ```mermaid
 flowchart LR
@@ -296,8 +296,7 @@ dotnet user-secrets set "Ia:Provedor" "Anthropic" --project src/Chatbot.Api
 > `"Ia:Provedor": "Anthropic"` sem chave, a API registra um aviso ao iniciar e o chat
 > responde "IA indisponível" com o texto padrão calculado pelo código.
 
-**Ainda falta:** teste real com uma chave, e o **teto diário de gasto** (tabela `uso_ia`
-somando tokens; acima do limite, o chat responde com o texto padrão, sem chamar a IA).
+**Ainda falta:** teste real com uma chave. O teto diário de gasto foi feito na Fase 6.
 
 ---
 
@@ -562,12 +561,48 @@ outubro de 2025 dá +85.147, o número oficial do mês. Dezembro tem saldo muito
 
 ---
 
-## Fase 6 — Vitrine ⏳
+## Fase 6 — Vitrine 🟡 (falta publicar)
 
-- Tela de chat com gráficos das séries (emprego, salário real).
-- ~30 perguntas de teste para medir a qualidade das respostas da IA.
-- Proteções de custo: limite de perguntas por IP e teto diário de gasto com IA.
-- Publicação (deploy) e CI rodando os testes a cada push.
+**Tela do chat** em http://localhost:5029: página estática servida pela própria API, com o
+veredito colorido, o texto, os motivos, gráficos de emprego e salário ano a ano (Chart.js),
+todos os números, fontes e avisos. Funciona no celular e no tema escuro. Quando faltam dados,
+mostra o que o sistema sabe fazer e um modelo de pergunta que dá para clicar.
+
+**Proteções de custo:**
+- Limite de 30 perguntas por hora por IP (já existia desde a Fase 2). Na hospedagem, com
+  `Publicacao:AtrasDeProxy=true`, o limite usa o IP real e não o do proxy.
+- Teto diário de gasto com a IA paga (`Ia:TetoDiarioUsd`, padrão US$ 2), somado na tabela
+  `uso_ia` com a tabela de preços oficial (Opus 5.5: US$ 4 / US$ 20 por milhão de tokens de
+  entrada / saída; Haiku 5.5: US$ 0,10 / US$ 0,50). No teto, o chat avisa e indica as rotas de
+  análise, que não usam IA. A IA local não tem custo e nunca bate no teto.
+
+**Avaliação da IA:** 30 perguntas com gabarito em `avaliacao/perguntas.json` (18 de carreira,
+8 de negócio, 4 fora do tema ou sem dados), rodadas com `avaliar-chat`. Cada resposta é
+conferida: intenção, profissão (CBO) ou negócio (CNAE), lugar, se havia dados, se o texto veio
+da IA e se a primeira frase concorda com o veredito. Resultado em [AVALIACAO.md](AVALIACAO.md).
+
+| Rodada | Modelo | Sem falhas | O que falhou |
+|---|---|---|---|
+| 1ª | qwen3.5:4b (local) | 26 de 30 (87%) | "eletricista" → CBO 3413 (técnicos marítimos); "está contratando operador de caixa?" entendido como negócio; 3 aberturas que contradiziam o veredito ("Sim, parece uma boa aposta" com Depende) |
+| 2ª | qwen3.5:4b (local) | 30 de 30 (100%), 62 s por pergunta | — |
+
+Correções entre as rodadas: "eletricista" em `NomesDeProfissao`; negócio sem negócio nem CNPJ,
+mas com profissão, vira carreira (código, não IA); na carreira, os fatos dizem com que frase
+começar e o código descarta o texto cuja primeira frase traz a marca de outro veredito (como já
+era no negócio).
+
+**O que a conferência automática não pega:** lendo as 30 respostas da 2ª rodada, as de
+carreira estão corretas, mas 4 das 8 de negócio trocam o sentido de uma frase, sem errar número
+(os números são conferidos pelo código): "o setor em Picos está crescendo" (o crescimento é do
+Piauí), "mais empregos formais do que pessoas na cidade" e "muitos empregos para cada pessoa"
+(o indicador é habitantes por emprego, ao contrário), e "menor que a média global" (inventado).
+Nessas respostas a IA quase não cita números, embora o prompt peça dois. Próximo passo: exigir
+no código que o texto cite pelo menos dois números dos motivos, e repetir a avaliação com a IA
+da Anthropic, que deve errar menos que um modelo local de 4 bilhões de parâmetros.
+
+**Publicação:** `Dockerfile` (imagem conferida rodando contra o banco local), CI no GitHub
+Actions (`.github/workflows/ci.yml`) e README. **Falta:** escolher a hospedagem, criar o
+repositório no GitHub e configurar o banco e a chave da IA em produção.
 
 ---
 

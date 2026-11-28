@@ -8,13 +8,17 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 
 ## Comandos
 - Banco: `docker compose up -d` (PostgreSQL na porta **5433**; a 5432 é do Postgres instalado no Windows)
-- API: `dotnet run --project src/Chatbot.Api --launch-profile http` → http://localhost:5029
+- API: `dotnet run --project src/Chatbot.Api --launch-profile http` → http://localhost:5029 (tela do chat em `/`, `wwwroot/`)
   (Swagger para testar em `/swagger`, alternativa em `/scalar`; na 1ª execução aplica migrations e carrega municípios/ocupações)
 - Testes: `dotnet test` (pare a API antes: o executável em uso trava o build)
 - Importar o Censo da Educação Superior (INEP): `dotnet run --project src/Chatbot.Api -- importar-inep <zip>`
   (zip dos microdados do site do INEP; importa em ~16 s e substitui o ano; hoje há 2019–2024)
 - Importar o Novo CAGED: `dotnet run --project src/Chatbot.Api -- importar-caged <pasta com os .7z>`
   (CAGEDMOV/FOR/EXC do FTP do PDET; hoje há out/2025–set/2026 em `..\dados\caged`, ~4 min)
+- Avaliar o chat com a IA real (30 perguntas, ~30 min com Ollama): `dotnet run --project src/Chatbot.Api --no-build --
+  avaliar-chat <raiz>\avaliacao\perguntas.json <raiz>\docs\AVALIACAO.md`
+  (o `dotnet run` troca a pasta atual para o projeto: use caminhos absolutos)
+- Imagem de produção: `docker build -t vale-a-pena .` (porta 8080; configuração por variáveis de ambiente)
 - Nova migration: `dotnet ef migrations add <Nome> --project src/Chatbot.Api --output-dir Data/Migrations`
 
 ## Particularidades das fontes
@@ -68,10 +72,14 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
   `Ia:ModeloOllama`) ou `Anthropic` (SDK oficial `Anthropic`, modelo em `Ia:ModeloAnthropic`,
   chave em user-secrets `Ia:ChaveAnthropic` ou `ANTHROPIC_API_KEY`).
   **A chave ainda não foi enviada**: o provedor Anthropic só foi testado com fixture, nunca com a IA real.
+- O modelo de IA é embrulhado por `ModeloComTetoDeGasto` (Decorator): grava tokens e custo em `uso_ia`
+  e para no teto `Ia:TetoDiarioUsd`. Preços em `PrecosIa` (IA local = 0).
 - Fluxo fixo em 2 chamadas: extrair JSON validado por esquema → C# calcula → IA redige.
   Avisos obrigatórios são colados pelo código; números do texto da IA são conferidos.
 - Agente em `Agent/`: `AgenteChat` orquestra; prompts em `Agent/Prompts/*.md` (recurso embutido).
   Erros reais da IA viram casos de teste em `tests/Chatbot.Tests/Agent/AgenteChatTests.cs`.
+- A primeira frase do texto tem que concordar com o veredito: os fatos trazem "Comece com" e o
+  código descarta o texto com a marca de outro veredito na abertura.
 - Para testar o chat de verdade o Ollama precisa estar aberto com `qwen3.5:4b`; leva ~45 s por pergunta.
 - Exemplos dentro dos prompts induzem a IA (ex.: "enfermeira → Enfermeiro" fez trocar a profissão):
   evitar exemplos que se pareçam com perguntas reais.

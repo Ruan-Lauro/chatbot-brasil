@@ -28,15 +28,16 @@ public class ProvedorIaTests
     [Fact]
     public void Padrao_e_a_IA_local()
     {
-        Assert.IsType<OllamaModeloLinguagem>(ResolverCom(null));
+        var modelo = Assert.IsType<ModeloComTetoDeGasto>(ResolverCom(null));
+        Assert.IsType<OllamaModeloLinguagem>(modelo.Interno);
     }
 
     [Fact]
     public void Provedor_Anthropic_usa_a_API_na_nuvem()
     {
-        var modelo = ResolverCom("Anthropic");
+        var modelo = Assert.IsType<ModeloComTetoDeGasto>(ResolverCom("Anthropic"));
 
-        Assert.IsType<AnthropicModeloLinguagem>(modelo);
+        Assert.IsType<AnthropicModeloLinguagem>(modelo.Interno);
         Assert.Equal("Anthropic/claude-opus-5-5", modelo.Nome);
     }
 }

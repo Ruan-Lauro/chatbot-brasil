@@ -303,6 +303,43 @@ public class AgenteChatTests
     }
 
     [Fact]
+    public async Task Resposta_traz_as_series_para_os_graficos_da_tela()
+    {
+        var serie = new SerieDto("Empregos formais", "vínculos", [new PontoSerieDto(2024, 5500), new PontoSerieDto(2025, 5958)]);
+        _analise.ObterAsync("3222", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise() with { Series = [serie] }));
+
+        var resposta = await Perguntar();
+
+        Assert.Equal([serie], resposta.Series!);
+    }
+
+    [Fact]
+    public async Task Resposta_de_negocio_tambem_traz_as_series()
+    {
+        NegocioConfigurado();
+        var serie = new SerieDto("Empregos formais", "vínculos", [new PontoSerieDto(2025, 2000)]);
+        _setor.ObterAsync("47211", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(AnaliseSetor() with { Series = [serie] }));
+
+        var resposta = await Perguntar("Vale a pena abrir uma padaria em Juiz de Fora?");
+
+        Assert.Equal([serie], resposta.Series!);
+    }
+
+    [Fact]
+    public async Task Teto_diario_de_gasto_atingido_explica_e_indica_as_rotas_sem_IA()
+    {
+        _modelo.GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>())
+            .Returns<RespostaModelo>(_ => throw new TetoDeGastoAtingidoException(2m));
+
+        var resultado = await Criar().ResponderAsync(new ChatRequest { Pergunta = "Vale a pena ser enfermeiro?" });
+
+        Assert.Equal(StatusServico.Indisponivel, resultado.Status);
+        Assert.Contains("limite diário", resultado.Mensagem);
+    }
+
+    [Fact]
     public async Task Nome_popular_da_profissao_vem_antes_da_busca_no_catalogo()
     {
         // Caso real: "desenvolvedor" no catálogo CBO só aparece em 3171 (técnicos), a família menor.

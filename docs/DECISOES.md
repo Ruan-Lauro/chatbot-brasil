@@ -643,3 +643,29 @@ teste com a IA real.
 (tabela em FASES.md); chat com Ollama citando o saldo e a fonte "Novo CAGED".
 
 **Testes:** 567 passando.
+
+## 21. Registro da Fase 6 — Vitrine (28/11/2026)
+
+**Decisões:**
+- Tela como página estática dentro da própria API (`wwwroot`, JavaScript sem framework e
+  Chart.js), em vez de um projeto de front-end separado: um só serviço para publicar, e o foco
+  do curso continua no C#. O `ChatResponse` passou a trazer as séries para os gráficos.
+- Teto de gasto como Decorator do `IModeloLinguagem` (`ModeloComTetoDeGasto`), igual ao cache
+  das fontes: o agente não sabe que existe teto. Custo estimado pela tabela de preços oficial;
+  modelo desconhecido usa o preço mais alto, para errar para o lado seguro. O "dia" é o de Brasília.
+- Avaliação com gabarito (o que a IA deveria entender) e conferência automática; o relatório
+  `docs/AVALIACAO.md` é gerado pelo comando `avaliar-chat`, rodando o chat de verdade.
+- A 1ª rodada (26/30) virou correções no código, não só no prompt: "eletricista" no de-para,
+  negócio sem negócio vira carreira, e a abertura do texto de carreira é conferida como já era no
+  negócio. 2ª rodada: 30/30.
+- Leitura manual das respostas achou erros de sentido no negócio que a conferência não mede
+  (ver FASES.md). Registrado como limite, com o próximo passo.
+- Publicação preparada sem escolher hospedagem: `Dockerfile` (testado contra o banco local), CI
+  do GitHub Actions e documentação da API pública (Swagger também em produção, por ser portfólio).
+  `UseForwardedHeaders` atrás de proxy para o limite por IP funcionar.
+
+**Falta:** escolher a hospedagem, criar o repositório no GitHub, ligar a IA da Anthropic com
+chave e teto, e importar INEP e CAGED no banco de produção.
+
+**Testes:** 605 passando.
+

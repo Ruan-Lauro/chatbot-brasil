@@ -16,6 +16,8 @@ public static class NomesDeProfissao
     {
         ["desenvolvedor"] = "2124", ["programador"] = "2124", ["dev"] = "2124",
         ["engenheiro de software"] = "2124", ["desenvolvedor de software"] = "2124",
+        // Avaliação: "eletricista" no catálogo caía em 3413 (técnicos marítimos de máquinas).
+        ["eletricista"] = "7156",
     };
 
     private static readonly Dictionary<string, string> Avisos = new()

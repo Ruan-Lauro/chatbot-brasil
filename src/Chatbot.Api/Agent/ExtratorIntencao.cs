@@ -111,6 +111,12 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
         var cnpj = Models.Cnpj.NaPergunta(pergunta);
         if (cnpj is not null) tipo = TipoIntencao.Negocio;
 
+        // Avaliação: "Está contratando operador de caixa agora?" virou "negócio" sem negócio nenhum.
+        // Sem setor, sem CNPJ e sem nome de negócio na pergunta, mas com profissão: é carreira.
+        if (tipo == TipoIntencao.Negocio && cnpj is null && Texto(raiz, "setor") is null
+            && Models.NomesDeNegocio.Classe(pergunta) is null && ocupacoes.Count > 0)
+            tipo = TipoIntencao.Carreira;
+
         // Anos escritos ("de 2020 a 2026") são lidos pelo código: a IA fazia a conta e errava o início.
         var periodo = Models.Periodo.NaPergunta(pergunta);
 

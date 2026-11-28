@@ -14,6 +14,8 @@ public class NomesDeProfissaoTests
     [InlineData("programador", "2124")]
     [InlineData("engenheiro de software", "2124")]
     [InlineData("dev front-end", "2124")]
+    [InlineData("Eletricista em Curitiba ganha bem?", "7156")] // avaliação: caía em 3413 (técnicos marítimos)
+    [InlineData("eletricistas", "7156")]
     public void Nome_popular_vira_a_familia_CBO(string nome, string familia) =>
         Assert.Equal(familia, NomesDeProfissao.Familia(nome));
 

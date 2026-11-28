@@ -16,7 +16,27 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
 {
     public Task<TextoRedigido> RedigirAsync(
         string pergunta, AnaliseCarreiraResponse analise, int maxTokens = 450, CancellationToken ct = default) =>
-        RedigirAsync("redacao", pergunta, MontarFatos(analise), TextoPadrao(analise), maxTokens, ct);
+        RedigirAsync("redacao", pergunta, MontarFatos(analise), TextoPadrao(analise), maxTokens, ct,
+            proibidasNaAbertura: ProibidasNaAberturaCarreira(analise.Veredito!.Nivel));
+
+    /// <summary>Frase com que a resposta de carreira começa, conforme o veredito calculado.</summary>
+    public static string AberturaCarreira(string nivel) => nivel switch
+    {
+        "verde" => "Sim, parece uma boa aposta",
+        "vermelho" => "Exige cuidado",
+        _ => "Depende",
+    };
+
+    /// <summary>
+    /// Avaliação: com veredito amarelo a IA abriu com "Sim, parece uma boa aposta" e com
+    /// "Depende, pois o cenário exige cuidado". A primeira frase não pode ter a marca de outro veredito.
+    /// </summary>
+    private static string[] ProibidasNaAberturaCarreira(string nivel) => nivel switch
+    {
+        "verde" => ["depende", "cuidado"],
+        "vermelho" => ["boa aposta", "depende"],
+        _ => ["boa aposta", "cuidado"],
+    };
 
     /// <summary>Negócio: mesmo fluxo, com o prompt que fala do mercado do setor (nunca de investir).</summary>
     public Task<TextoRedigido> RedigirSetorAsync(
@@ -42,7 +62,7 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
 
     private async Task<TextoRedigido> RedigirAsync(
         string prompt, string pergunta, string fatos, string textoPadrao, int maxTokens, CancellationToken ct,
-        IReadOnlyList<string>? frasesProibidas = null)
+        IReadOnlyList<string>? frasesProibidas = null, IReadOnlyList<string>? proibidasNaAbertura = null)
     {
         try
         {
@@ -58,6 +78,13 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
             if (frasesProibidas?.FirstOrDefault(f => texto.Contains(f, StringComparison.OrdinalIgnoreCase)) is { } proibida)
             {
                 logger?.LogWarning("Texto da IA descartado: \"{Frase}\" contradiz o veredito calculado.", proibida);
+                return new TextoRedigido(textoPadrao, false, []);
+            }
+
+            var abertura = PrimeiraFrase(texto);
+            if (proibidasNaAbertura?.FirstOrDefault(f => abertura.Contains(f, StringComparison.OrdinalIgnoreCase)) is { } marca)
+            {
+                logger?.LogWarning("Texto da IA descartado: a primeira frase (\"{Abertura}\") traz \"{Marca}\", de outro veredito.", abertura, marca);
                 return new TextoRedigido(textoPadrao, false, []);
             }
 
@@ -91,6 +118,7 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
         var sb = new StringBuilder();
         sb.AppendLine($"Profissão: {a.Ocupacao.Nome}. {DescreverLocal(a.Local)}.");
         sb.AppendLine($"Veredito: {v.Rotulo} ({v.Nivel}), confiança {v.Confianca}.");
+        sb.AppendLine($"Comece com: \"{AberturaCarreira(v.Nivel)}\".");
         sb.AppendLine("Motivos:");
         foreach (var motivo in v.Motivos) sb.AppendLine($"- {motivo}");
 
@@ -134,6 +162,12 @@ public sealed class RedatorResposta(IModeloLinguagem modelo, ILogger<RedatorResp
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    private static string PrimeiraFrase(string texto)
+    {
+        var fim = texto.IndexOfAny(['.', '!', '?', ';', ':']);
+        return fim > 0 ? texto[..fim] : texto;
     }
 
     /// <summary>No negócio o salário é o que o setor paga aos empregados, não uma renda para a pessoa.</summary>

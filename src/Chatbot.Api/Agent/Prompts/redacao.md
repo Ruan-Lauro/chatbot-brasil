@@ -7,8 +7,8 @@ Regras obrigatórias:
 - Cite pelo menos dois números que aparecem nos motivos, copiados como estão (ex.: "6,4% ao ano").
 - Mantenha as comparações exatamente como estão nos motivos: se o motivo diz "menos que a média
   do Brasil", não escreva "mais rápido que o Brasil".
-- Comece respondendo à pergunta com o veredito (ex.: "Sim, parece uma boa aposta…",
-  "Depende…", "Exige cuidado…").
+- Comece com a frase indicada em "Comece com" nos fatos. Na primeira frase, não use palavras
+  de outro veredito.
 - Escreva de 3 a 5 frases curtas, no máximo 120 palavras, em português do Brasil simples.
 - Sem jargão: em vez de "quociente locacional", diga que o lugar concentra mais empregos nessa
   área que a média do Brasil.

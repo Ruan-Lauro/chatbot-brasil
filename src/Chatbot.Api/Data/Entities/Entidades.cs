@@ -96,3 +96,14 @@ public class CagedSetorMes
     public int Admissoes { get; set; }
     public int Desligamentos { get; set; }
 }
+
+/// <summary>Uso da IA por dia (horário de Brasília) e modelo: chamadas, tokens e custo estimado.</summary>
+public class UsoIa
+{
+    public DateOnly Dia { get; set; }
+    public string Modelo { get; set; } = "";
+    public int Chamadas { get; set; }
+    public long TokensEntrada { get; set; }
+    public long TokensSaida { get; set; }
+    public decimal CustoUsd { get; set; }
+}
