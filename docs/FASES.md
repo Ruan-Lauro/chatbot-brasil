@@ -596,9 +596,10 @@ carreira estão corretas, mas 4 das 8 de negócio trocam o sentido de uma frase,
 (os números são conferidos pelo código): "o setor em Picos está crescendo" (o crescimento é do
 Piauí), "mais empregos formais do que pessoas na cidade" e "muitos empregos para cada pessoa"
 (o indicador é habitantes por emprego, ao contrário), e "menor que a média global" (inventado).
-Nessas respostas a IA quase não cita números, embora o prompt peça dois. Próximo passo: exigir
-no código que o texto cite pelo menos dois números dos motivos, e repetir a avaliação com a IA
-da Anthropic, que deve errar menos que um modelo local de 4 bilhões de parâmetros.
+Nessas respostas a IA quase não cita números, embora o prompt peça dois. Correção: o código
+agora descarta o texto de negócio que cita menos de dois números dos motivos (anos e contagens
+pequenas não contam) e usa o texto padrão. **Ainda não reavaliado com a IA real** (a rodada foi
+cancelada). Próximo passo: reavaliar e repetir a avaliação com a IA da Anthropic.
 
 **Publicação:** `Dockerfile` (imagem conferida rodando contra o banco local), CI no GitHub
 Actions (`.github/workflows/ci.yml`) e README. **Falta:** escolher a hospedagem, criar o

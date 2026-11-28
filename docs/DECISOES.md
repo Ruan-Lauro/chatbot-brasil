@@ -669,3 +669,13 @@ chave e teto, e importar INEP e CAGED no banco de produção.
 
 **Testes:** 605 passando.
 
+## 22. Texto de negócio precisa citar dois números (28/11/2026)
+
+- A leitura manual da avaliação mostrou que, sem números, a IA local trocava o sentido das
+  frases de negócio. Agora o texto de negócio precisa citar pelo menos dois números dos motivos
+  (`ValidadorNumeros.NumerosCitados`); senão vale o texto padrão do código. Só no negócio: na
+  carreira os textos estavam certos.
+- Não reavaliado com a IA real ainda: o efeito esperado é trocar texto errado por texto padrão.
+
+**Testes:** 614 passando.
+

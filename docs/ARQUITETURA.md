@@ -351,7 +351,7 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **605 testes**, que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **614 testes**, que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
@@ -361,7 +361,7 @@ sem banco real e sem IA real.
 | Integrations | 69 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitores dos microdados do INEP e do CAGED (amostras com linhas reais) |
 | Data | 38 | Busca por nome (municípios, ocupações e setores), formação e saldo do CAGED com EF Core InMemory |
 | Services | 130 | Calculadora, tendência, momento atual (CAGED), avaliadores de carreira e de setor, importação do INEP e do CAGED (.7z de amostra) e casos de uso com fontes falsas (NSubstitute) |
-| Agent | 130 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números, teto de gasto, conferência da avaliação e o fluxo do agente com IA falsa (carreira, negócio e CNPJ) |
+| Agent | 139 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números, teto de gasto, conferência da avaliação e o fluxo do agente com IA falsa (carreira, negócio e CNPJ) |
 | Api | 38 | API inteira em memória (`WebApplicationFactory`): rotas, tela do chat, status HTTP, JSON, chat e troca de provedor de IA |
 
 ```powershell
