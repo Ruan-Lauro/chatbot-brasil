@@ -11,7 +11,8 @@ public sealed class CargaReferenciaService(
     IRepositorioReferencia repositorio,
     IFonteMunicipios fonteMunicipios,
     IFonteOcupacoes fonteOcupacoes,
-    ILogger<CargaReferenciaService> logger)
+    ILogger<CargaReferenciaService> logger,
+    IFonteSetores? fonteSetores = null)
 {
     public async Task GarantirCargaAsync(CancellationToken ct = default)
     {
@@ -42,6 +43,20 @@ public sealed class CargaReferenciaService(
             else
             {
                 logger.LogWarning("Não foi possível carregar ocupações: {Motivo}", resultado.Motivo);
+            }
+        }
+
+        if (fonteSetores is not null && await repositorio.ContarSetoresAsync(ct) == 0)
+        {
+            var resultado = await fonteSetores.ListarSetoresAsync(ct);
+            if (resultado is { TemDados: true, Dados: not null })
+            {
+                await repositorio.SalvarSetoresAsync(resultado.Dados, ct);
+                logger.LogInformation("Carregados {Total} setores (subclasses CNAE) de {Fonte}", resultado.Dados.Count, resultado.Fonte);
+            }
+            else
+            {
+                logger.LogWarning("Não foi possível carregar setores: {Motivo}", resultado.Motivo);
             }
         }
     }

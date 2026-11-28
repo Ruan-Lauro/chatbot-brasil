@@ -17,6 +17,20 @@ public static class Mapeamento
 
     public static OcupacaoDto ParaDto(this Ocupacao o) => new(o.CboFamilia, o.Nome);
 
+    public static SetorDto ParaDto(this Setor s) => new(s.CnaeClasse, s.Nome, s.Secao);
+
+    public static EmpresaDto ParaDto(this Empresa e) => new(
+        Cnpj.Formatar(e.Cnpj), e.RazaoSocial, e.NomeFantasia, e.Situacao, e.CnaeSubclasse, e.CnaeDescricao,
+        e.Municipio, e.Uf, e.Porte, e.Abertura);
+
+    /// <summary>Sem dado do setor no lugar pedido: sugere olhar uma área maior ou setores parecidos.</summary>
+    public static SugestaoDto SugestaoSetorSemDados(Setor setor, Localidade area, string motivo) => new(
+        motivo,
+        area.Nivel == NivelLocalidade.Brasil
+            ? ["Setores parecidos no Brasil"]
+            : [$"O setor \"{setor.Nome.ToLowerInvariant()}\" no estado inteiro ou no Brasil", "Setores parecidos nesse lugar"],
+        "Vale a pena abrir [tipo de negócio] em [cidade, estado ou região]?");
+
     public static LocalDto ParaDto(this Localidade l) => new(NivelTexto(l.Nivel), l.Codigo, l.Nome);
 
     public static string NivelTexto(NivelLocalidade nivel) => nivel switch

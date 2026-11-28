@@ -99,4 +99,40 @@ public class SidraClientTests
 
         Assert.Equal(StatusDado.Erro, resultado.Status);
     }
+
+    // ---- Fase 4: população de estado, região e Brasil, e PIB ----
+
+    [Theory]
+    [InlineData("estado", "N3[31]")]
+    [InlineData("regiao", "N2[3]")]
+    [InlineData("brasil", "N1[all]")]
+    public async Task Pede_a_populacao_no_nivel_certo(string nivel, string esperado)
+    {
+        var http = HttpFalso.ComArquivo("sidra_populacao_mg.json");
+        var local = nivel switch
+        {
+            "estado" => Localidade.DoEstado("31", "MG"),
+            "regiao" => Localidade.DoRegiao("3", "Sudeste"),
+            _ => Localidade.Brasil,
+        };
+
+        await Criar(http).ObterPopulacaoAsync(local);
+
+        Assert.Contains($"localidades={esperado}", Assert.Single(http.UrlsChamadas));
+    }
+
+    [Fact]
+    public async Task PIB_vem_em_mil_reais_e_vira_reais()
+    {
+        var http = HttpFalso.ComArquivo("sidra_pib_jf.json");
+
+        var resultado = await Criar(http).ObterPibAsync(JuizDeFora);
+
+        var url = Assert.Single(http.UrlsChamadas);
+        Assert.Contains("agregados/5938", url);
+        Assert.Contains("variaveis/37", url);
+        Assert.Contains("N6[3136702]", url);
+        Assert.Equal(new PontoSerie(2023, 23_271_627_000m), resultado.Dados!.Ultimo);
+        Assert.Equal(SidraClient.NomeFontePib, resultado.Fonte);
+    }
 }

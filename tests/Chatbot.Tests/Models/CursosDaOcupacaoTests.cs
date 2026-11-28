@@ -60,4 +60,13 @@ public class CursosDaOcupacaoTests
             Assert.All(codigos, c => Assert.Matches("^[0-9]{4}[A-Z][0-9]{2}$|^[0-9]{4}$", c));
         }
     }
+
+    [Theory]
+    [InlineData("0615S02", "0613S01")] // Sistemas de informação
+    [InlineData("0614C01", "0613C01")] // Ciência da computação
+    [InlineData("0616E01", "0714E04")] // Engenharia de computação (DCN Computação)
+    [InlineData("0617C01", "0681C01")] // Ciência de dados
+    [InlineData("0913E01", "0913E01")] // não mudou
+    public void Codigo_CINE_antigo_vira_o_codigo_de_2024(string antigo, string atual) =>
+        Assert.Equal(atual, CursosDaOcupacao.CodigoAtual(antigo));
 }

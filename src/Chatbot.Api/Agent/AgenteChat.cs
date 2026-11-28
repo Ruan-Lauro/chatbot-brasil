@@ -24,12 +24,17 @@ public sealed class AgenteChat(
     IAnaliseCarreiraService analise,
     ILogger<AgenteChat> logger,
     IModeloLinguagem? modelo = null,
-    IOptions<IaOptions>? opcoes = null)
+    IOptions<IaOptions>? opcoes = null,
+    IAnaliseSetorService? analiseSetor = null,
+    IAnaliseEmpresaService? analiseEmpresa = null)
 {
     private readonly int _maxTokensResposta = opcoes?.Value.MaxTokensResposta ?? new IaOptions().MaxTokensResposta;
 
     public const string ModeloPergunta =
         "Vale a pena ser [profissão] em [cidade, estado ou região]? (opcional: nos últimos [N] anos)";
+
+    public const string ModeloPerguntaNegocio =
+        "Vale a pena abrir [tipo de negócio] em [cidade, estado ou região]? (ou: Como está o mercado do CNPJ [número]?)";
 
     public const string AvisoBrasilInteiro =
         "A pergunta não cita cidade, estado ou região, então a análise é do Brasil inteiro. Para ver um lugar, é só dizer qual.";
@@ -43,6 +48,7 @@ public sealed class AgenteChat(
         "Se o salário está acima da média do lugar e da inflação",
         "Se o lugar é forte na profissão em comparação com o Brasil",
         "Quantas pessoas se formam na área e onde dá para estudar de graça",
+        "Como está o mercado de um tipo de negócio num lugar, ou do setor de uma empresa pelo CNPJ",
     ];
 
     public async Task<ResultadoServico<ChatResponse>> ResponderAsync(ChatRequest pedido, CancellationToken ct = default)
@@ -70,9 +76,7 @@ public sealed class AgenteChat(
                     "Eu analiso o mercado de trabalho brasileiro com dados públicos. Essa pergunta está fora do que consigo responder.",
                     "Pergunta fora do tema mercado de trabalho.", Entendimento(intencao)));
             case TipoIntencao.Negocio:
-                return Ok(SemDados(
-                    "A análise de negócios e empresas (CNPJ) ainda está em construção. Por enquanto consigo analisar profissões.",
-                    "Análise de negócio ainda não disponível.", Entendimento(intencao)));
+                return await ResponderNegocioAsync(intencao, pedido.Pergunta, ct);
         }
 
         // 2. Transformar nomes em códigos
@@ -117,10 +121,14 @@ public sealed class AgenteChat(
         }
 
         var entendimento = Entendimento(intencao, ocupacao, municipio, area);
-        var avisosDoLugar = area.Nivel == NivelLocalidade.Brasil && !lugar.CitouLugar ? new[] { AvisoBrasilInteiro } : [];
+        var avisosDoLugar = new List<string>();
+        if (area.Nivel == NivelLocalidade.Brasil && !lugar.CitouLugar) avisosDoLugar.Add(AvisoBrasilInteiro);
+        if (NomesDeProfissao.Familia(string.Join(" ", intencao.Ocupacoes.Append(pedido.Pergunta))) == ocupacao.CboFamilia
+            && NomesDeProfissao.Aviso(ocupacao.CboFamilia) is { } avisoFamilia)
+            avisosDoLugar.Add(avisoFamilia);
 
         // 3. Analisar (mesma lógica do GET /analise)
-        var resultado = await analise.ObterAsync(ocupacao.CboFamilia, Consulta(area, intencao.Anos), ct);
+        var resultado = await analise.ObterAsync(ocupacao.CboFamilia, Consulta(area, intencao), ct);
 
         if (resultado.Status == StatusServico.Indisponivel)
             return ResultadoServico<ChatResponse>.Indisponivel(resultado.Mensagem!);
@@ -146,6 +154,117 @@ public sealed class AgenteChat(
             resposta, true, entendimento, dados.Veredito, dados.Indicadores, dados.Fontes,
             [.. dados.Avisos, .. avisosDoLugar, AvisoEducativo], null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null));
     }
+
+    /// <summary>
+    /// "Vale a pena abrir uma padaria em JF?" ou "Como está o mercado do CNPJ X?": mesmo fluxo da
+    /// carreira, com o avaliador de setor. Com CNPJ, o lugar e o setor vêm do cadastro da empresa.
+    /// </summary>
+    private async Task<ResultadoServico<ChatResponse>> ResponderNegocioAsync(
+        IntencaoExtraida intencao, string pergunta, CancellationToken ct)
+    {
+        if (analiseSetor is null || analiseEmpresa is null)
+            return Ok(SemDadosNegocio("A análise de negócios não está disponível neste servidor.", "Análise de negócio desligada.",
+                Entendimento(intencao)));
+
+        if (intencao.Cnpj is { } cnpj)
+        {
+            var empresa = await analiseEmpresa.ObterAsync(cnpj, ct);
+            if (empresa.Status == StatusServico.Indisponivel)
+                return ResultadoServico<ChatResponse>.Indisponivel(empresa.Mensagem!);
+            if (empresa.Status == StatusServico.NaoEncontrado)
+                return Ok(SemDadosNegocio(empresa.Mensagem!, empresa.Mensagem!, Entendimento(intencao)));
+
+            var e = empresa.Valor!;
+            return await RedigirNegocioAsync(pergunta, intencao, e.Mercado, e.Empresa, e.Avisos, [], ct);
+        }
+
+        var setor = await ResolverSetorAsync(intencao.Setor, pergunta, ct);
+        if (setor is null)
+        {
+            return Ok(intencao.Setor is null
+                ? SemDadosNegocio("Qual tipo de negócio você quer avaliar? Por exemplo: o ramo e a cidade.",
+                    "A pergunta não cita um tipo de negócio.", Entendimento(intencao))
+                : SemDadosNegocio($"Não encontrei \"{intencao.Setor}\" na classificação oficial de atividades (CNAE). " +
+                    "Tente descrever o ramo de outro jeito.", "Tipo de negócio não encontrado.", Entendimento(intencao)));
+        }
+
+        var lugar = await ResolverLugarAsync(intencao, pergunta, ct);
+        if (lugar.Ambiguos.Count > 1)
+        {
+            return Ok(new ChatResponse(
+                $"Existem várias cidades chamadas {intencao.Municipio}. De qual estado você está falando?",
+                false, Entendimento(intencao, setor: setor), null, [], [], [AvisoEducativo],
+                new SugestaoDto("Cidade com o mesmo nome em mais de um estado.",
+                    lugar.Ambiguos.Select(m => m.NomeCompleto).ToList(), ModeloPerguntaNegocio),
+                false, null));
+        }
+
+        if (lugar.Area is null)
+        {
+            return Ok(SemDadosNegocio($"Não encontrei a cidade \"{intencao.Municipio}\". Confira o nome e, se puder, informe o estado.",
+                "Cidade não encontrada.", Entendimento(intencao, setor: setor)));
+        }
+
+        var avisosDoLugar = lugar.Area.Nivel == NivelLocalidade.Brasil && !lugar.CitouLugar ? new[] { AvisoBrasilInteiro } : [];
+        var resultado = await analiseSetor.ObterAsync(setor.CnaeClasse, Consulta(lugar.Area, intencao), ct);
+        if (resultado.Status == StatusServico.Indisponivel)
+            return ResultadoServico<ChatResponse>.Indisponivel(resultado.Mensagem!);
+        if (resultado.Status == StatusServico.NaoEncontrado)
+            return Ok(SemDadosNegocio(resultado.Mensagem!, resultado.Mensagem!, Entendimento(intencao, setor: setor)));
+
+        return await RedigirNegocioAsync(pergunta, intencao, resultado.Valor!, null, [], avisosDoLugar, ct, lugar.Municipio);
+    }
+
+    private async Task<ResultadoServico<ChatResponse>> RedigirNegocioAsync(
+        string pergunta, IntencaoExtraida intencao, AnaliseSetorResponse dados, EmpresaDto? empresa,
+        IReadOnlyList<string> avisosEmpresa, IReadOnlyList<string> avisosDoLugar, CancellationToken ct, Municipio? municipio = null)
+    {
+        var setor = new Setor(dados.Setor.CnaeClasse, dados.Setor.Nome, dados.Setor.Secao);
+        var entendimento = Entendimento(intencao, municipio: municipio, setor: setor) with
+        {
+            Local = dados.Local.Nome, NivelLocal = dados.Local.Nivel,
+        };
+        // O aviso de investimento do setor já diz que é análise educativa: não repetir o genérico.
+        var avisos = new List<string>([.. avisosEmpresa, .. dados.Avisos, .. avisosDoLugar]);
+        if (!avisos.Any(a => a.Contains("recomendação"))) avisos.Add(AvisoEducativo);
+
+        if (!dados.DadosSuficientes || dados.Veredito is null)
+        {
+            var sugestao = dados.Sugestao!;
+            return Ok(new ChatResponse(
+                $"{sugestao.Motivo} O que consigo mostrar: {string.Join("; ", sugestao.DadosDisponiveis).ToLowerInvariant()}.",
+                false, entendimento, null, [], dados.Fontes, avisos, sugestao, false, null));
+        }
+
+        var texto = await redator.RedigirSetorAsync(pergunta, dados, empresa, _maxTokensResposta, ct);
+        var resposta = dados.Veredito.Confianca == "baixa"
+            ? $"{texto.Texto} Atenção: a confiança desta análise é baixa (poucos dados nesse lugar), então use-a com cautela."
+            : texto.Texto;
+
+        return Ok(new ChatResponse(resposta, true, entendimento, dados.Veredito, dados.Indicadores, dados.Fontes, avisos,
+            null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null));
+    }
+
+    /// <summary>
+    /// O tipo de negócio dito pela IA, procurado no catálogo CNAE; se a IA não disse, um nome
+    /// popular escrito na própria pergunta ("farmácia", "academia"…).
+    /// </summary>
+    private async Task<Setor?> ResolverSetorAsync(string? nome, string pergunta, CancellationToken ct)
+    {
+        if (nome is not null)
+        {
+            var encontrados = await repositorio.BuscarSetoresAsync(nome, 1, ct);
+            if (encontrados.Count > 0) return encontrados[0].Setor;
+        }
+
+        return NomesDeNegocio.Classe(pergunta) is { } classe ? await repositorio.ObterSetorAsync(classe, ct) : null;
+    }
+
+    private static ChatResponse SemDadosNegocio(string resposta, string motivo, EntendimentoDto? entendimento) => new(
+        resposta, false, entendimento, null, [], [], [AvaliadorSetorAviso],
+        new SugestaoDto(motivo, OQueSeiFazer, ModeloPerguntaNegocio), false, null);
+
+    private const string AvaliadorSetorAviso = Services.Analise.AvaliadorSetor.AvisoInvestimento;
 
     /// <summary>Resultado da escolha do lugar. <c>Area</c> nula = a cidade citada não foi encontrada.</summary>
     private sealed record LugarResolvido(Localidade? Area, Municipio? Municipio, IReadOnlyList<Municipio> Ambiguos, bool CitouLugar);
@@ -203,12 +322,12 @@ public sealed class AgenteChat(
                && (primeira.Length >= 4 || perguntaNormalizada.Contains(TextoBusca.Normalizar(estado.Nome)));
     }
 
-    private static AnaliseQuery Consulta(Localidade area, int anos) => area.Nivel switch
+    private static AnaliseQuery Consulta(Localidade area, IntencaoExtraida i) => area.Nivel switch
     {
-        NivelLocalidade.Municipio => new AnaliseQuery { Municipio = area.Codigo, Anos = anos },
-        NivelLocalidade.Estado => new AnaliseQuery { Uf = Geografia.Estado(area.Codigo)!.Sigla, Anos = anos },
-        NivelLocalidade.Regiao => new AnaliseQuery { Regiao = area.Codigo, Anos = anos },
-        _ => new AnaliseQuery { Anos = anos },
+        NivelLocalidade.Municipio => new AnaliseQuery { Municipio = area.Codigo, Anos = i.Anos, Desde = i.Desde, Ate = i.Ate },
+        NivelLocalidade.Estado => new AnaliseQuery { Uf = Geografia.Estado(area.Codigo)!.Sigla, Anos = i.Anos, Desde = i.Desde, Ate = i.Ate },
+        NivelLocalidade.Regiao => new AnaliseQuery { Regiao = area.Codigo, Anos = i.Anos, Desde = i.Desde, Ate = i.Ate },
+        _ => new AnaliseQuery { Anos = i.Anos, Desde = i.Desde, Ate = i.Ate },
     };
 
     /// <summary>
@@ -240,6 +359,14 @@ public sealed class AgenteChat(
     /// </summary>
     private async Task<Ocupacao?> ResolverOcupacaoAsync(IReadOnlyList<string> nomes, string pergunta, CancellationToken ct)
     {
+        // Nome popular ("desenvolvedor") que a CBO registra noutra família: vem antes do catálogo.
+        foreach (var texto in nomes.Append(pergunta))
+        {
+            if (NomesDeProfissao.Familia(texto) is { } familia
+                && await repositorio.ObterOcupacaoAsync(familia, ct) is { } popular)
+                return popular;
+        }
+
         var perguntaNormalizada = TextoBusca.Normalizar(pergunta);
         var ordem = nomes.OrderBy(n => perguntaNormalizada.Contains(TextoBusca.Normalizar(n)) ? 0 : 1);
 
@@ -290,15 +417,17 @@ public sealed class AgenteChat(
             .ToHashSet();
 
     private static EntendimentoDto Entendimento(
-        IntencaoExtraida i, Ocupacao? ocupacao = null, Municipio? municipio = null, Localidade? area = null) => new(
+        IntencaoExtraida i, Ocupacao? ocupacao = null, Municipio? municipio = null, Localidade? area = null, Setor? setor = null) => new(
         i.Tipo switch { TipoIntencao.Carreira => "carreira", TipoIntencao.Negocio => "negocio", _ => "fora_do_escopo" },
-        ocupacao?.Nome ?? i.Ocupacoes.FirstOrDefault(),
+        ocupacao?.Nome ?? (i.Tipo == TipoIntencao.Carreira ? i.Ocupacoes.FirstOrDefault() : null),
         ocupacao?.CboFamilia,
         municipio?.NomeCompleto ?? i.Municipio,
         municipio?.CodigoIbge,
         i.Anos,
         area?.Nome,
-        area is null ? null : Mapeamento.NivelTexto(area.Nivel));
+        area is null ? null : Mapeamento.NivelTexto(area.Nivel),
+        setor?.Nome ?? (i.Tipo == TipoIntencao.Negocio ? i.Setor : null),
+        setor?.CnaeClasse);
 
     private static ChatResponse SemDados(string resposta, string motivo, EntendimentoDto? entendimento) => new(
         resposta, false, entendimento, null, [], [], [AvisoEducativo],

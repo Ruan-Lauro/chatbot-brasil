@@ -53,5 +53,8 @@ public static class Formatar
 
     public static string Dinheiro(decimal valor) => "R$ " + valor.ToString("#,##0.00", PtBr);
 
+    /// <summary>Valores grandes, sem centavos: "R$ 41.133".</summary>
+    public static string DinheiroInteiro(decimal valor) => "R$ " + Math.Round(valor).ToString("#,##0", PtBr);
+
     public static string Decimal1(decimal valor) => valor.ToString("0.0", PtBr);
 }

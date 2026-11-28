@@ -1,3 +1,4 @@
+using Chatbot.Api.Models;
 using System.Globalization;
 using System.Text;
 
@@ -47,7 +48,7 @@ public static class LeitorCensoSuperior
     {
         var col = Cabecalho(leitor);
         int iAno = col["NU_ANO_CENSO"], iUf = col["SG_UF"], iMunicipio = col["CO_MUNICIPIO"], iRede = col["TP_REDE"],
-            iIes = col["CO_IES"], iCurso = col["NO_CURSO"], iCine = col["CO_CINE_ROTULO"], iNomeCine = col["NO_CINE_ROTULO"],
+            iIes = col["CO_IES"], iCurso = col["NO_CURSO"], iCine = ColunaCine(col), iNomeCine = col["NO_CINE_ROTULO"],
             iGratuito = col["IN_GRATUITO"], iModalidade = col["TP_MODALIDADE_ENSINO"], iNivel = col["TP_NIVEL_ACADEMICO"],
             iQtCurso = col["QT_CURSO"], iVagas = col["QT_VG_TOTAL"], iIng = col["QT_ING"], iMat = col["QT_MAT"], iConc = col["QT_CONC"];
 
@@ -62,7 +63,7 @@ public static class LeitorCensoSuperior
             if (c[iNivel] != Graduacao) continue; // cursos sequenciais não são graduação
 
             ano = Inteiro(c[iAno]);
-            var cine = c[iCine].Trim('"');
+            var cine = CursosDaOcupacao.CodigoAtual(c[iCine].Trim('"')); // Censos antigos usam códigos de antes de 2024
             int conc = Inteiro(c[iConc]), ing = Inteiro(c[iIng]), mat = Inteiro(c[iMat]);
 
             var chave = (c[iUf], cine);
@@ -130,6 +131,10 @@ public static class LeitorCensoSuperior
         }
         return string.Join(' ', palavras);
     }
+
+    /// <summary>Código CINE do curso: no Censo de 2020 a coluna se chama CO_CINE_ROTULO2.</summary>
+    private static int ColunaCine(Dictionary<string, int> colunas) =>
+        colunas.TryGetValue("CO_CINE_ROTULO", out var i) ? i : colunas["CO_CINE_ROTULO2"];
 
     private static Dictionary<string, int> Cabecalho(TextReader leitor)
     {

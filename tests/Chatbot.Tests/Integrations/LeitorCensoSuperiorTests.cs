@@ -18,6 +18,35 @@ public class LeitorCensoSuperiorTests
     }
 
     [Fact]
+    public void Aceita_a_coluna_do_curso_com_o_nome_usado_em_2020()
+    {
+        using var ies = Abrir("inep_ies_amostra.csv");
+        var instituicoes = LeitorCensoSuperior.LerInstituicoes(ies);
+        using var original = Abrir("inep_cursos_amostra.csv");
+        var texto = original.ReadToEnd();
+        var fim = texto.IndexOf((char)10);
+        using var cursos2020 = new StringReader(texto[..fim].Replace("CO_CINE_ROTULO;", "CO_CINE_ROTULO2;") + texto[fim..]);
+
+        var censo = LeitorCensoSuperior.LerCursos(cursos2020, instituicoes);
+
+        Assert.Equal(243, censo.Formados.Single(f => f.Uf == "PI" && f.Cine == "0913E01").Concluintes);
+    }
+
+    [Fact]
+    public void Codigo_CINE_de_antes_de_2024_e_gravado_com_o_codigo_atual()
+    {
+        using var ies = Abrir("inep_ies_amostra.csv");
+        var instituicoes = LeitorCensoSuperior.LerInstituicoes(ies);
+        using var original = Abrir("inep_cursos_amostra.csv");
+        using var antigo = new StringReader(original.ReadToEnd().Replace("0913E01", "0615S02"));
+
+        var censo = LeitorCensoSuperior.LerCursos(antigo, instituicoes);
+
+        Assert.Equal(243, censo.Formados.Single(f => f.Uf == "PI" && f.Cine == "0613S01").Concluintes);
+        Assert.DoesNotContain(censo.Formados, f => f.Cine == "0615S02");
+    }
+
+    [Fact]
     public void Divide_a_linha_respeitando_aspas()
     {
         var campos = LeitorCensoSuperior.DividirLinha("2024;\"FACULDADE \"\"MINISTRO\"\"; CENTRO\";\"\"\"0913E01\"\"\";5");

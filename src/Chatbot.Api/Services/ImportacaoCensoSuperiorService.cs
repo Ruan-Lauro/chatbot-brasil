@@ -20,7 +20,8 @@ public sealed class ImportacaoCensoSuperiorService(AppDbContext db, ILogger<Impo
     {
         using var zip = new ZipArchive(arquivoZip, ZipArchiveMode.Read);
         var arquivoCursos = Encontrar(zip, "MICRODADOS_CADASTRO_CURSOS_");
-        var arquivoIes = Encontrar(zip, "MICRODADOS_ED_SUP_IES_");
+        // Até 2021 o arquivo de instituições se chamava MICRODADOS_CADASTRO_IES.
+        var arquivoIes = Encontrar(zip, "MICRODADOS_ED_SUP_IES_", "MICRODADOS_CADASTRO_IES_");
 
         Dictionary<string, string> instituicoes;
         using (var leitor = new StreamReader(arquivoIes.Open(), Encoding.Latin1))
@@ -53,9 +54,9 @@ public sealed class ImportacaoCensoSuperiorService(AppDbContext db, ILogger<Impo
         return new ResumoImportacao(censo.Ano, censo.Formados.Count, censo.Publicos.Count);
     }
 
-    private static ZipArchiveEntry Encontrar(ZipArchive zip, string prefixo) =>
-        zip.Entries.FirstOrDefault(e => e.Name.StartsWith(prefixo, StringComparison.OrdinalIgnoreCase)
+    private static ZipArchiveEntry Encontrar(ZipArchive zip, params string[] prefixos) =>
+        zip.Entries.FirstOrDefault(e => prefixos.Any(p => e.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase))
                                         && e.Name.EndsWith(".CSV", StringComparison.OrdinalIgnoreCase))
         ?? throw new InvalidDataException(
-            $"O zip não tem o arquivo {prefixo}<ano>.CSV. Use o zip dos microdados do Censo da Educação Superior do INEP.");
+            $"O zip não tem o arquivo {prefixos[0]}<ano>.CSV. Use o zip dos microdados do Censo da Educação Superior do INEP.");
 }

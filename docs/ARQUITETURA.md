@@ -20,19 +20,19 @@ flowchart TB
         C -->|POST /chat| AG["Agent<br/>AgenteChat · Extrator · Redator"]
         AG --> S
         AG --> LM["IModeloLinguagem<br/>Ollama ou Anthropic"]
-        S --> AV["Analise<br/>CalculadoraIndicadores<br/>AvaliadorCarreira"]
+        S --> AV["Analise<br/>CalculadoraIndicadores · TendenciaEmprego<br/>AvaliadorCarreira · AvaliadorSetor"]
         S --> R["Data<br/>RepositorioReferencia<br/>FonteEducacaoBanco"]
         S --> FC["Integrations/Cache<br/>decorators com cache"]
-        FC --> CL["Integrations<br/>DataVivaClient · SidraClient<br/>IbgeLocalidadesClient"]
+        FC --> CL["Integrations<br/>DataVivaClient · SidraClient<br/>BrasilApiClient · IbgeLocalidadesClient"]
         FC --> CD["CacheDados<br/>memória + PostgreSQL"]
     end
 
     LM -->|HTTP local · padrão| OL["Ollama<br/>qwen3.5:4b"]
     LM -.->|SDK oficial · Ia:Provedor=Anthropic| AN["API Anthropic<br/>claude-opus-5-5"]
-    R --> PG[("PostgreSQL<br/>municipio_ref · ocupacao_ref<br/>cache_consulta<br/>formados_curso_uf · curso_publico")]
+    R --> PG[("PostgreSQL<br/>municipio_ref · ocupacao_ref · setor_ref<br/>cache_consulta<br/>formados_curso_uf · curso_publico")]
     INEP["Microdados INEP<br/>zip anual"] -->|comando importar-inep| PG
     CD --> PG
-    CL -->|HTTPS + retry/timeout| EXT["APIs públicas<br/>DataViva · IBGE/SIDRA"]
+    CL -->|HTTPS + retry/timeout| EXT["APIs públicas<br/>DataViva · IBGE/SIDRA · BrasilAPI"]
 ```
 
 **Regra de dependência:** as setas só apontam "para dentro". Controllers conhecem
@@ -44,14 +44,14 @@ internet e sem banco.
 
 | Pasta | Responsabilidade | Principais classes |
 |---|---|---|
-| `Controllers/` | Recebe HTTP, valida parâmetros, traduz o resultado em código HTTP | `MunicipiosController`, `OcupacoesController`, `ChatController`, `ApiControllerBase` |
+| `Controllers/` | Recebe HTTP, valida parâmetros, traduz o resultado em código HTTP | `MunicipiosController`, `OcupacoesController`, `SetoresController`, `EmpresasController`, `ChatController`, `ApiControllerBase` |
 | `Agent/` | O chat: IA entende a pergunta, código resolve e calcula, IA explica, código confere | `AgenteChat`, `ExtratorIntencao`, `RedatorResposta`, `ValidadorNumeros`, `IModeloLinguagem`, `OllamaModeloLinguagem`, `AnthropicModeloLinguagem` |
-| `Agent/Prompts/` | Textos de instrução da IA, versionados e embutidos no executável | `extracao.md`, `redacao.md` |
+| `Agent/Prompts/` | Textos de instrução da IA, versionados e embutidos no executável | `extracao.md`, `redacao.md`, `redacao_negocio.md` |
 | `DTOs/` | Contratos da API: o formato exato do JSON que entra e sai | `BuscaQuery`, `EmpregoQuery`, `AnaliseCarreiraResponse`, `VereditoDto` |
-| `Services/` | Casos de uso: juntam fontes, repositório e análise | `AnaliseCarreiraService`, `EmpregoOcupacaoService`, `PerfilMunicipioService`, `BuscaService` |
-| `Services/Analise/` | A lógica de economista: fórmulas e regras do veredito | `CalculadoraIndicadores`, `AvaliadorCarreira`, `RegrasCarreira` |
-| `Models/` | Domínio: objetos com regras próprias, sem dependências | `Municipio`, `Ocupacao`, `Localidade`, `Geografia`, `SerieTemporal`, `Veredito`, `ResultadoFonte<T>`, `DadosFormacao`, `CursosDaOcupacao` |
-| `Integrations/` | Clientes das APIs externas, atrás de interfaces | `IFonteEmprego`, `IFonteDemografia`, `IFonteInflacao`, `IFonteEducacao`, `DataVivaClient`, `SidraClient` |
+| `Services/` | Casos de uso: juntam fontes, repositório e análise | `AnaliseCarreiraService`, `AnaliseSetorService`, `AnaliseEmpresaService`, `ResolucaoArea`, `EmpregoOcupacaoService`, `PerfilMunicipioService`, `BuscaService` |
+| `Services/Analise/` | A lógica de economista: fórmulas e regras do veredito | `CalculadoraIndicadores`, `TendenciaEmprego`, `AvaliadorCarreira`, `RegrasCarreira`, `AvaliadorSetor`, `RegrasSetor` |
+| `Models/` | Domínio: objetos com regras próprias, sem dependências | `Municipio`, `Ocupacao`, `Setor`, `Empresa`, `Cnpj`, `Localidade`, `Geografia`, `SerieTemporal`, `Veredito`, `ResultadoFonte<T>`, `DadosFormacao`, `CursosDaOcupacao`, `NomesDeNegocio` |
+| `Integrations/` | Clientes das APIs externas, atrás de interfaces | `IFonteEmprego`, `IFonteDemografia`, `IFonteInflacao`, `IFonteRenda`, `IFonteSetores`, `IFonteEmpresas`, `IFonteEducacao`, `DataVivaClient`, `SidraClient`, `BrasilApiClient` |
 | `Integrations/Inep/` | Leitura dos microdados do Censo da Educação Superior (CSV Latin-1 dentro do zip) | `LeitorCensoSuperior` |
 | `Integrations/Cache/` | Cache na frente das fontes, sem que elas saibam | `CacheDados`, `FonteEmpregoComCache`, `CacheDeFonte` |
 | `Data/` | EF Core: tabelas, migrations, busca por nome, carga inicial e dados do INEP importados | `AppDbContext`, `RepositorioReferencia`, `FonteEducacaoBanco`, `InicializacaoBancoHostedService` |
@@ -143,10 +143,11 @@ sequenceDiagram
 |---|---|---|
 | **Interface + injeção de dependência** | `IFonteEmprego`, `IFonteDemografia`, `IRepositorioReferencia` registradas no `Program.cs` | Trocar a implementação (fonte real, cache, falsa nos testes) sem mexer em quem usa |
 | **Decorator** | `FonteEmpregoComCache` envolve `DataVivaClient` | Colocar cache sem alterar o cliente HTTP, que nem sabe que o cache existe |
-| **Strategy** | `IAvaliador<TDados>` → `AvaliadorCarreira` (e `AvaliadorSetor` na Fase 4) | Regras de análise diferentes atrás do mesmo contrato |
+| **Strategy** | `IAvaliador<TDados>` → `AvaliadorCarreira` e `AvaliadorSetor` | Regras de análise diferentes atrás do mesmo contrato |
+| **Composição / reuso** | `TendenciaEmprego` usada pelos dois avaliadores | A regra da tendência (CAGR, salto, comparação com o Brasil) existe num lugar só |
 | **Strategy (provedor de IA)** | `IModeloLinguagem` → `OllamaModeloLinguagem` ou `AnthropicModeloLinguagem` | Trocar a IA local pela da nuvem só na configuração; nos testes entra uma IA falsa |
 | **Fallback / degradação graciosa** | `RedatorResposta.TextoPadrao`, cache vencido, indicadores `sem_dado` | O sistema continua respondendo quando uma peça falha (IA, fonte de dados) |
-| **Herança / classe base** | `ClienteHttpBase` → `DataVivaClient`, `SidraClient`, `IbgeLocalidadesClient` | Tratar rede, timeout e JSON inválido num lugar só |
+| **Herança / classe base** | `ClienteHttpBase` → `DataVivaClient`, `SidraClient`, `BrasilApiClient`, `IbgeLocalidadesClient` | Tratar rede, timeout e JSON inválido num lugar só |
 | **Repository** | `RepositorioReferencia` | Isolar consultas do EF Core e a lógica de busca por nome |
 | **Result object** | `ResultadoFonte<T>`, `ResultadoServico<T>` | Representar "sem dado" e "fonte fora" como valores, não como exceções |
 | **Objeto de valor imutável** | `Municipio`, `Ocupacao`, `Localidade`, `Veredito` (`record`) | Validar na criação: não existe `Municipio` com código inválido |
@@ -207,6 +208,15 @@ erDiagram
         varchar nome_familia
         varchar nome_familia_normalizado
     }
+    setor_ref {
+        varchar codigo_subclasse PK "7 dígitos (CNAE)"
+        varchar nome_subclasse
+        varchar nome_subclasse_normalizado
+        varchar cnae_classe "5 dígitos, indexado"
+        varchar nome_classe
+        varchar nome_classe_normalizado
+        varchar secao "G = comércio, C = indústria…"
+    }
     cache_consulta {
         varchar chave PK "ex.: rais:ocupacao:3222:municipio:3136702"
         varchar fonte
@@ -237,10 +247,10 @@ erDiagram
     }
 ```
 
-- `municipio_ref` (5.571 linhas) e `ocupacao_ref` (2.694 linhas) são carregadas
+- `municipio_ref` (5.571 linhas), `ocupacao_ref` (2.694) e `setor_ref` (1.300 subclasses CNAE) são carregadas
   automaticamente na primeira execução, pela `InicializacaoBancoHostedService`.
-- `cache_consulta` guarda as séries em `jsonb`. Validade: RAIS 30 dias, população 90,
-  IPCA 30.
+- `cache_consulta` guarda as séries em `jsonb`. Validade: RAIS 30 dias, população e PIB 90,
+  IPCA 30, CNPJ 7.
 - `formados_curso_uf` (~6.300 linhas por ano) e `curso_publico` (~17.700) vêm do Censo da
   Educação Superior do INEP, importado por comando (veja "Como rodar"). Só guardam totais:
   o arquivo original tem 720 mil linhas e 453 MB.
@@ -273,8 +283,9 @@ Prefixo `/api/v1`, JSON em camelCase, erros em **ProblemDetails**.
 | GET | `/ocupacoes/{cbo}/emprego?municipio=&anos=` | Séries de emprego e salário | 0 ✅ |
 | GET | `/ocupacoes/{cbo}/analise?municipio=` ou `?uf=` ou `?regiao=` (sem nenhum: Brasil) `&anos=` | **Veredito "vale a pena?"** na cidade, estado, região ou Brasil | 1 ✅ |
 | POST | `/chat` | Pergunta livre respondida pela IA (limite de 30 por hora por IP) | 2 ✅ |
-| GET | `/setores/{cnae}/analise?municipio=` | Análise de setor | 4 ⏳ |
-| GET | `/empresas/{cnpj}/analise` | Análise do mercado de uma empresa | 4 ⏳ |
+| GET | `/setores?busca=padaria` | Tipo de negócio → classe CNAE (aceita nomes populares) | 4 ✅ |
+| GET | `/setores/{cnae}/analise?municipio=` ou `?uf=` ou `?regiao=` `&anos=` | **Veredito do mercado de um setor** | 4 ✅ |
+| GET | `/empresas/{cnpj}/analise` | Mercado do setor de uma empresa, na cidade dela (sem sócios) | 4 ✅ |
 | GET | `/health` | Banco acessível? | 0 ✅ |
 
 ### Testar pelo Swagger
@@ -289,7 +300,11 @@ iniciada pelo Visual Studio ou pelo `dotnet run`.
    família `3222`.
 3. Em `GET /api/v1/ocupacoes/{cbo}/analise`, preencha `cbo = 3222`,
    `Municipio = 3136702` e execute para ver o veredito.
-4. Em `POST /api/v1/chat`, envie `{ "pergunta": "Vale a pena ser técnico de enfermagem em Juiz de Fora?" }`.
+4. Em `GET /api/v1/setores` busque `padaria` (classe `47211`) e, em
+   `GET /api/v1/setores/{cnae}/analise`, use `cnae = 47211` e `Municipio = 3136702`.
+5. Em `GET /api/v1/empresas/{cnpj}/analise`, use `00000000000191` (Banco do Brasil, dado
+   público) para ver o mercado do setor da empresa.
+6. Em `POST /api/v1/chat`, envie `{ "pergunta": "Vale a pena ser técnico de enfermagem em Juiz de Fora?" }`.
    Com a IA local, a resposta leva de 20 a 60 segundos (o Ollama precisa estar aberto).
 
 Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bruto fica em
@@ -306,18 +321,18 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **352 testes**, que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **481 testes**, que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
 |---|---|---|
-| Models | 95 | Regras puras: validação de códigos, CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-para curso → ocupação, estados e regiões (inclusive achar o lugar escrito na pergunta) |
+| Models | 140 | Regras puras: validação de códigos (município, CBO, CNAE, CNPJ com dígito verificador), CAGR com anos faltando, detector de salto, mediana, normalização de texto, de-paras (curso → ocupação, nome popular → CNAE), estados e regiões |
 | DTOs | 19 | Validação das requisições (`DataAnnotations` e `IValidatableObject`) |
-| Integrations | 45 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitor dos microdados do INEP (amostras com linhas reais) |
-| Data | 21 | Busca por nome e dados de formação (cidade, estado, região e Brasil) com EF Core InMemory |
-| Services | 73 | Calculadora, avaliador, importação do INEP e casos de uso com fontes falsas (NSubstitute) |
-| Agent | 73 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (inclusive os erros reais da IA viraram casos de teste) |
-| Api | 26 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON, chat e troca de provedor de IA |
+| Integrations | 58 | Clientes HTTP com respostas reais salvas (`HttpFalso` + `Fixtures/`), cache e leitor dos microdados do INEP (amostras com linhas reais) |
+| Data | 31 | Busca por nome (municípios, ocupações e setores) e dados de formação com EF Core InMemory |
+| Services | 113 | Calculadora, tendência, avaliadores de carreira e de setor, importação do INEP e casos de uso com fontes falsas (NSubstitute) |
+| Agent | 85 | Clientes do Ollama e da Anthropic com respostas salvas, extrator, validador de números e o fluxo do agente com IA falsa (carreira, negócio e CNPJ) |
+| Api | 35 | API inteira em memória (`WebApplicationFactory`): rotas, status HTTP, JSON, chat e troca de provedor de IA |
 
 ```powershell
 dotnet test
@@ -413,11 +428,31 @@ flowchart LR
 - Ocupação sem curso ligado (ex.: técnicos) devolve `null`: a formação fica fora da nota e
   a confiança não cai. Censo não importado devolve `SemDado`: a confiança cai para média.
 
+## Negócio e CNPJ (Fase 4)
+
+```mermaid
+flowchart LR
+    P["pergunta ou rota"] --> B{"CNPJ?"}
+    B -->|sim| E["BrasilApiClient<br/>(IFonteEmpresas, cache 7 dias)<br/>sem sócios"]
+    E --> C["CNAE principal + cidade"]
+    B -->|não| N["NomesDeNegocio + setor_ref<br/>'padaria' → 47211"]
+    C --> S["AnaliseSetorService"]
+    N --> S
+    S --> R["RAIS do setor (DataViva)<br/>população e PIB (SIDRA)"]
+    R --> A["AvaliadorSetor<br/>(IAvaliador&lt;DadosSetor&gt;)"]
+```
+
+- O mesmo desenho da carreira: novas interfaces (`IFonteSetores`, `IFonteEmpresas`,
+  `IFonteRenda`), cache pelo mesmo decorator e um novo avaliador pela `IAvaliador<T>`.
+- `TendenciaEmprego` saiu do `AvaliadorCarreira` para ser usada pelos dois avaliadores.
+- `ResolucaoArea` (município, UF, região ou Brasil) também é compartilhada pelas duas análises.
+- O cliente da BrasilAPI nem desserializa o campo `qsa` (sócios). 404 e 400 viram "CNPJ não
+  encontrado" (`SemDado`), não erro da fonte.
+
 ### Próximos passos da arquitetura
 
 - Teto diário de gasto com IA (tabela `uso_ia`).
-- Novas fontes (BrasilAPI, CAGED) entram como novas interfaces em
-  `Integrations/`, com cache pelo mesmo decorator, e novos avaliadores pela `IAvaliador<T>`.
+- CAGED (Fase 5) entra como nova interface em `Integrations/`, com cache pelo mesmo decorator.
 
 ## Como rodar
 
@@ -433,7 +468,8 @@ dotnet run --project src/Chatbot.Api --launch-profile http
 ```
 
 Para a parte de formação (Fase 3), baixe o zip dos microdados do Censo da Educação Superior
-no site do INEP e importe uma vez (o caminho é um exemplo):
+no site do INEP e importe uma vez por ano (2019 a 2024; o caminho é um exemplo). Com mais
+de um ano importado, a análise mostra também a evolução dos formados:
 
 ```powershell
 dotnet run --project src/Chatbot.Api -- importar-inep "C:\Downloads\microdados_censo_da_educacao_superior_2024.zip"

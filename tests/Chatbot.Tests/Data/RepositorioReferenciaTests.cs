@@ -138,4 +138,80 @@ public class RepositorioReferenciaTests
         Assert.Equal((0, 0), await vazio.ContarAsync());
         Assert.Equal((5, 5), await cheio.ContarAsync());
     }
+
+    // ---- Fase 4: setores (CNAE) ----
+
+    private static async Task<RepositorioReferencia> CriarComSetores()
+    {
+        var repositorio = new RepositorioReferencia(BancoDeTeste.Criar());
+        await repositorio.SalvarSetoresAsync(
+        [
+            new SetorCatalogo("4721101", "Padaria e confeitaria com predominância de produção própria", "47211",
+                "Comércio varejista de produtos de padaria, laticínio, doces, balas e semelhantes", "G"),
+            new SetorCatalogo("4721102", "Padaria e confeitaria com predominância de revenda", "47211",
+                "Comércio varejista de produtos de padaria, laticínio, doces, balas e semelhantes", "G"),
+            new SetorCatalogo("1091100", "Fabricação de produtos de panificação", "10911",
+                "Fabricação de produtos de panificação", "C"),
+            new SetorCatalogo("9602501", "Cabeleireiros", "96025", "Cabeleireiros e outras atividades de tratamento de beleza", "S"),
+            new SetorCatalogo("5611201", "Restaurantes e similares", "56112",
+                "Restaurantes e outros estabelecimentos de serviços de alimentação e bebidas", "I"),
+        ]);
+        return repositorio;
+    }
+
+    [Theory]
+    [InlineData("padaria", "47211")]
+    [InlineData("Padarias", "47211")]
+    [InlineData("cabeleireiro", "96025")]
+    [InlineData("restaurante", "56112")]
+    [InlineData("panificacao", "10911")]
+    [InlineData("empresa de panificação", "10911")] // "empresa" não está no nome da CNAE
+    [InlineData("negócio de restaurante", "56112")]
+    public async Task Encontra_o_setor_pelo_nome_do_negocio(string termo, string classe)
+    {
+        var repositorio = await CriarComSetores();
+
+        var encontrados = await repositorio.BuscarSetoresAsync(termo, 5);
+
+        Assert.Equal(classe, encontrados[0].Setor.CnaeClasse);
+    }
+
+    [Fact]
+    public async Task Cada_classe_aparece_uma_vez_com_o_titulo_que_casou()
+    {
+        var repositorio = await CriarComSetores();
+
+        var encontrados = await repositorio.BuscarSetoresAsync("padaria", 5);
+
+        var padaria = Assert.Single(encontrados, e => e.Setor.CnaeClasse == "47211");
+        Assert.StartsWith("Padaria e confeitaria", padaria.TituloEncontrado);
+        Assert.Equal("G", padaria.Setor.Secao);
+    }
+
+    [Fact]
+    public async Task Obtem_o_setor_pela_classe()
+    {
+        var repositorio = await CriarComSetores();
+
+        var setor = await repositorio.ObterSetorAsync("96025");
+
+        Assert.Equal("Cabeleireiros e outras atividades de tratamento de beleza", setor!.Nome);
+        Assert.Null(await repositorio.ObterSetorAsync("99999"));
+        Assert.Equal(5, await repositorio.ContarSetoresAsync());
+    }
+
+    [Fact]
+    public async Task Nome_popular_do_negocio_acha_a_classe_oficial()
+    {
+        var repositorio = await CriarComSetores();
+        await repositorio.SalvarSetoresAsync(
+        [
+            new SetorCatalogo("4771701", "Comércio varejista de produtos farmacêuticos, sem manipulação de fórmulas", "47717",
+                "Comércio varejista de produtos farmacêuticos para uso humano e veterinário", "G"),
+        ]);
+
+        var encontrados = await repositorio.BuscarSetoresAsync("farmácia", 5);
+
+        Assert.Equal("47717", encontrados[0].Setor.CnaeClasse);
+    }
 }

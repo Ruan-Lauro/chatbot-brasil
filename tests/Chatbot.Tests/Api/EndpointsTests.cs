@@ -190,4 +190,81 @@ public class EndpointsTests : IClassFixture<ApiDeTeste>, IAsyncLifetime
     {
         Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/health")).StatusCode);
     }
+
+    // ---- Fase 4: setores e empresas ----
+
+    [Fact]
+    public async Task Busca_de_setor_pelo_nome_do_negocio()
+    {
+        var resposta = await _http.GetFromJsonAsync<List<SetorBuscaDto>>("/api/v1/setores?busca=padaria");
+
+        Assert.Equal("47211", resposta![0].CnaeClasse);
+        Assert.Contains("Padaria", resposta[0].TituloEncontrado);
+    }
+
+    [Fact]
+    public async Task Analise_do_setor_na_cidade_com_dados_reais_salvos()
+    {
+        var resposta = await _http.GetFromJsonAsync<AnaliseSetorResponse>("/api/v1/setores/47211/analise?municipio=3136702");
+
+        Assert.True(resposta!.DadosSuficientes);
+        Assert.NotNull(resposta.Veredito);
+        Assert.Equal("47211", resposta.Setor.CnaeClasse);
+        Assert.Contains(resposta.Indicadores, i => i.Codigo == "habitantes_por_emprego" && i.Status == "ok");
+        Assert.Contains(resposta.Indicadores, i => i.Codigo == "pib_per_capita" && i.Status == "ok");
+        Assert.Contains(resposta.Fontes, f => f.Nome.Contains("PIB"));
+    }
+
+    [Theory]
+    [InlineData("/api/v1/setores/4721/analise")]               // classe CNAE com 4 dígitos
+    [InlineData("/api/v1/empresas/11222333000182/analise")]    // dígito verificador errado
+    [InlineData("/api/v1/empresas/123/analise")]
+    public async Task Codigos_invalidos_de_setor_ou_CNPJ_devolvem_400(string url) =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync(url)).StatusCode);
+
+    [Fact]
+    public async Task Setor_inexistente_devolve_404() =>
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/v1/setores/99999/analise")).StatusCode);
+
+    [Fact]
+    public async Task Analise_de_empresa_mostra_o_mercado_do_setor_sem_socios()
+    {
+        var resposta = await _http.GetAsync("/api/v1/empresas/11222333000181/analise");
+        var json = await resposta.Content.ReadAsStringAsync();
+        var analise = JsonSerializer.Deserialize<AnaliseEmpresaResponse>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        Assert.Equal(HttpStatusCode.OK, resposta.StatusCode);
+        Assert.Equal("11.222.333/0001-81", analise.Empresa.Cnpj);
+        Assert.Equal("47211", analise.Mercado.Setor.CnaeClasse);
+        Assert.Equal("municipio", analise.Mercado.Local.Nivel);
+        Assert.DoesNotContain("FICTICIA", json); // nome do sócio na fixture
+        Assert.DoesNotContain("qsa", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CNPJ_que_a_Receita_nao_conhece_devolve_404() =>
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/v1/empresas/00000000000191/analise")).StatusCode);
+
+    [Fact]
+    public async Task Chat_responde_pergunta_de_negocio_com_o_mercado_do_setor()
+    {
+        var jsonAnterior = _api.Modelo.JsonExtracao;
+        _api.Modelo.JsonExtracao =
+            """{"intencao":"negocio","ocupacoes":[],"setor":"padaria","municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":5}""";
+        try
+        {
+            var resposta = await _http.PostAsJsonAsync("/api/v1/chat",
+                new { pergunta = "Vale a pena abrir uma padaria em Juiz de Fora?" });
+
+            var corpo = await resposta.Content.ReadFromJsonAsync<ChatResponse>();
+            Assert.True(corpo!.DadosSuficientes);
+            Assert.Equal("negocio", corpo.Entendimento!.Intencao);
+            Assert.Equal("47211", corpo.Entendimento.CnaeClasse);
+            Assert.Contains(corpo.Avisos, a => a.Contains("não é recomendação de investimento"));
+        }
+        finally
+        {
+            _api.Modelo.JsonExtracao = jsonAnterior;
+        }
+    }
 }

@@ -11,7 +11,7 @@ namespace Chatbot.Api.Integrations.DataViva;
 /// do Ministério do Trabalho, desde 2006.
 /// </summary>
 public sealed class DataVivaClient(HttpClient http, TimeProvider relogio, ILogger<DataVivaClient>? logger = null)
-    : ClienteHttpBase(http, relogio, (ILogger?)logger ?? NullLogger.Instance), IFonteEmprego, IFonteOcupacoes
+    : ClienteHttpBase(http, relogio, (ILogger?)logger ?? NullLogger.Instance), IFonteEmprego, IFonteOcupacoes, IFonteSetores
 {
     public const string NomeFonte = "RAIS (Ministério do Trabalho) via DataViva";
 
@@ -29,6 +29,16 @@ public sealed class DataVivaClient(HttpClient http, TimeProvider relogio, ILogge
             $"v1/chart_screen/raisEvolucao?{Recorte(local)}&group_by=loc",
             corpo => ConverterSerie(corpo, $"A RAIS não tem dados de emprego formal para {local.Nome}."),
             ct);
+
+    public Task<ResultadoFonte<SerieEmprego>> ObterSerieSetorAsync(
+        string cnaeClasse, Localidade local, CancellationToken ct = default) =>
+        ConsultarAsync(
+            $"v1/chart_screen/raisEvolucao?{Recorte(local)}&cnae={cnaeClasse}&group_by=cnae",
+            corpo => ConverterSerie(corpo, $"A RAIS não registra empregos formais nesse setor {local.Em}."),
+            ct);
+
+    public Task<ResultadoFonte<IReadOnlyList<SetorCatalogo>>> ListarSetoresAsync(CancellationToken ct = default) =>
+        ConsultarAsync("v1/metadados_cnae_classe/traducao/pt", ConverterSetores, ct);
 
     /// <summary>
     /// Parâmetros de localidade do DataViva: município com 6 dígitos, estado com o código
@@ -93,6 +103,31 @@ public sealed class DataVivaClient(HttpClient http, TimeProvider relogio, ILogge
             ? SemDado<IReadOnlyList<OcupacaoCatalogo>>("O catálogo de ocupações veio vazio.")
             : Sucesso(ocupacoes);
     }
+
+    /// <summary>Uma linha por subclasse: a busca acha "padaria" no nome da subclasse e usa a classe.</summary>
+    private ResultadoFonte<IReadOnlyList<SetorCatalogo>> ConverterSetores(string corpo)
+    {
+        var classes = JsonSerializer.Deserialize<List<ClasseCnaeJson>>(corpo) ?? [];
+        IReadOnlyList<SetorCatalogo> setores = classes
+            .Where(c => Setor.ClasseValida(c.IdClasse))
+            .SelectMany(c => (c.Subclasses is { Count: > 0 } subs ? subs : [new SubclasseCnaeJson(c.IdClasse + "00", c.DescricaoClasse)])
+                .Select(s => new SetorCatalogo(s.Id, s.Descricao, c.IdClasse, c.DescricaoClasse, c.Secao)))
+            .ToList();
+
+        return setores.Count == 0
+            ? SemDado<IReadOnlyList<SetorCatalogo>>("O catálogo de setores (CNAE) veio vazio.")
+            : Sucesso(setores);
+    }
+
+    private sealed record ClasseCnaeJson(
+        [property: JsonPropertyName("id_classe")] string IdClasse,
+        [property: JsonPropertyName("descricao_classe")] string DescricaoClasse,
+        [property: JsonPropertyName("id_secao")] string Secao,
+        [property: JsonPropertyName("subclasses")] List<SubclasseCnaeJson>? Subclasses);
+
+    private sealed record SubclasseCnaeJson(
+        [property: JsonPropertyName("id_subclasse")] string Id,
+        [property: JsonPropertyName("descricao_subclasse")] string Descricao);
 
     private sealed record OcupacaoJson(
         [property: JsonPropertyName("cd_ocupacao")] string CodigoOcupacao,

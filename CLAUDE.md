@@ -12,7 +12,7 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
   (Swagger para testar em `/swagger`, alternativa em `/scalar`; na 1ª execução aplica migrations e carrega municípios/ocupações)
 - Testes: `dotnet test` (pare a API antes: o executável em uso trava o build)
 - Importar o Censo da Educação Superior (INEP): `dotnet run --project src/Chatbot.Api -- importar-inep <zip>`
-  (zip dos microdados do site do INEP; importa em ~16 s e substitui o ano)
+  (zip dos microdados do site do INEP; importa em ~16 s e substitui o ano; hoje há 2019–2024)
 - Nova migration: `dotnet ef migrations add <Nome> --project src/Chatbot.Api --output-dir Data/Migrations`
 
 ## Particularidades das fontes
@@ -28,7 +28,17 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - INEP: CSV em Latin-1 com ";" e campos entre aspas; código do curso é CINE (`0913E01` = Enfermagem).
   De-para curso → família CBO em `CursosDaOcupacao` (um curso por família; 4 dígitos = prefixo).
   Concorrência de formados é comparada com o Brasil na mesma profissão, nunca por limite fixo.
-- Regras do veredito ficam em `RegrasCarreira` (Services/Analise); a tabela de pontos está em docs/FASES.md.
+  A CINE mudou em 2024 (cursos de computação): anos antigos são gravados com o código atual
+  (`CursosDaOcupacao.CodigoAtual`). A evolução dos formados é informativa, sem pontos.
+- Regras do veredito ficam em `RegrasCarreira` e `RegrasSetor` (Services/Analise); as tabelas de pontos estão em docs/FASES.md.
+- Setor = classe CNAE de 5 dígitos (DataViva `cnae=47211&group_by=cnae`); o CNPJ traz a subclasse de 7.
+  Nomes populares ("farmácia") ficam em `NomesDeNegocio`; a CNAE oficial não usa essas palavras.
+- PIB do SIDRA (tabela 5938, variável 37) vem em mil reais e vai até 2023.
+- BrasilAPI: 404/400 = CNPJ não encontrado (SemDado); 429 = limite de pedidos. Nunca ler/exibir `qsa`.
+- Nomes populares de profissão ("desenvolvedor" → 2124, não 3171) ficam em `NomesDeProfissao`,
+  consultados antes do catálogo CBO.
+- Anos citados ("de 2020 a 2026", "desde 2018") são lidos por `Periodo.NaPergunta` (código, não IA);
+  `AnaliseQuery.Desde/Ate` recortam a série até o último dado e avisam quando o pedido passa dele.
 - Séries com salto num único ano (`SerieTemporal.DetectarSalto`) pontuam pela mediana das variações
   anuais, não pelo CAGR; sempre testar regra nova com séries reais (ver caso de Picos em docs/FASES.md).
 

@@ -231,6 +231,56 @@ namespace Chatbot.Api.Data.Migrations
 
                     b.ToTable("ocupacao_ref", (string)null);
                 });
+
+            modelBuilder.Entity("Chatbot.Api.Data.Entities.SetorRef", b =>
+                {
+                    b.Property<string>("CodigoSubclasse")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("codigo_subclasse");
+
+                    b.Property<string>("CnaeClasse")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("cnae_classe");
+
+                    b.Property<string>("NomeClasse")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nome_classe");
+
+                    b.Property<string>("NomeClasseNormalizado")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nome_classe_normalizado");
+
+                    b.Property<string>("NomeSubclasse")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nome_subclasse");
+
+                    b.Property<string>("NomeSubclasseNormalizado")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nome_subclasse_normalizado");
+
+                    b.Property<string>("Secao")
+                        .IsRequired()
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)")
+                        .HasColumnName("secao");
+
+                    b.HasKey("CodigoSubclasse");
+
+                    b.HasIndex("CnaeClasse");
+
+                    b.ToTable("setor_ref", (string)null);
+                });
 #pragma warning restore 612, 618
         }
     }

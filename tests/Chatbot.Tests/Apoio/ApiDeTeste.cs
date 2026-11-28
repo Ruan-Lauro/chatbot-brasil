@@ -1,5 +1,6 @@
 using Chatbot.Api.Agent;
 using Chatbot.Api.Data;
+using Chatbot.Api.Integrations.BrasilApi;
 using Chatbot.Api.Integrations.DataViva;
 using Chatbot.Api.Integrations.Ibge;
 using Chatbot.Api.Integrations.Sidra;
@@ -42,6 +43,10 @@ public sealed class ApiDeTeste : WebApplicationFactory<Program>
             services.AddSingleton<IModeloLinguagem>(Modelo);
 
             services.AddHttpClient<DataVivaClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
+                ("metadados_cnae_classe", "dataviva_setores_amostra.json"),
+                ("nivel=estado&loc=31&cnae=47211", "dataviva_rais_evolucao_mg_47211.txt"),
+                ("nivel=regiao&cnae=47211", "dataviva_rais_evolucao_brasil_47211.txt"),
+                ("cnae=47211", "dataviva_rais_evolucao_jf_47211.txt"),
                 ("nivel=estado&loc=31&cbo=3222", "dataviva_rais_evolucao_mg_3222.txt"),
                 ("nivel=estado&loc=31&group_by=loc", "dataviva_rais_evolucao_mg_total.txt"),
                 ("nivel=regiao&cbo=3222", "dataviva_rais_evolucao_brasil_3222.txt"),
@@ -51,7 +56,11 @@ public sealed class ApiDeTeste : WebApplicationFactory<Program>
                 ("group_by=loc", "dataviva_rais_evolucao_jf_total.txt")));
             services.AddHttpClient<SidraClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
                 ("agregados/6579", "sidra_populacao_jf.json"),
+                ("agregados/5938", "sidra_pib_jf.json"),
                 ("agregados/1737", "sidra_ipca.json")));
+            // CNPJ fictício (11.222.333/0001-81, número de exemplo) de uma padaria em Juiz de Fora.
+            services.AddHttpClient<BrasilApiClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
+                ("api/cnpj/v1/11222333000181", "brasilapi_cnpj_padaria_ficticia.json")));
             services.AddHttpClient<IbgeLocalidadesClient>().ConfigurePrimaryHttpMessageHandler(() => HttpFalso.ComRotas(
                 ("localidades/municipios", "ibge_municipios_amostra.json")));
         });

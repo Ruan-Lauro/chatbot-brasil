@@ -33,7 +33,7 @@ public sealed class AnaliseCarreiraService(
         if (ocupacao is null)
             return ResultadoServico<AnaliseCarreiraResponse>.NaoEncontrado($"Não existe família CBO {cboFamilia}.");
 
-        var (area, erro) = await ResolverAreaAsync(query, ct);
+        var (area, erro) = await ResolucaoArea.ResolverAsync(repositorio, query, ct);
         if (area is null)
             return ResultadoServico<AnaliseCarreiraResponse>.NaoEncontrado(erro!);
 
@@ -44,6 +44,10 @@ public sealed class AnaliseCarreiraService(
             return ResultadoServico<AnaliseCarreiraResponse>.Indisponivel(local.Motivo!);
         if (!local.TemDados)
             return ResultadoServico<AnaliseCarreiraResponse>.Ok(SemDados(ocupacao, area, local.Motivo!));
+
+        // "De 2020 a 2026": o recorte parte do ano pedido até o último dado disponível.
+        var ultimoAno = local.Dados!.Vinculos.Ultimo?.Ano ?? 0; // série vazia: o avaliador responde "sem dados"
+        var anos = ultimoAno > 0 ? query.AnosAte(ultimoAno) : query.Anos;
 
         var ehBrasil = area.Nivel == NivelLocalidade.Brasil;
         var acima = Geografia.AreaAcima(area);
@@ -59,7 +63,7 @@ public sealed class AnaliseCarreiraService(
         var formacao = fonteEducacao is null ? null : await fonteEducacao.ObterFormacaoAsync(cboFamilia, area, ct);
 
         var dados = new DadosCarreira(
-            ocupacao, area, query.Anos,
+            ocupacao, area, anos,
             local.Dados, superior?.Dados, brasil.Dados, totalLocal.Dados, totalBrasil.Dados, ipca.Dados,
             local.Fonte, ipca.TemDados ? ipca.Fonte : null, formacao);
 
@@ -67,8 +71,8 @@ public sealed class AnaliseCarreiraService(
         if (!avaliacao.DadosSuficientes)
             return ResultadoServico<AnaliseCarreiraResponse>.Ok(SemDados(ocupacao, area, avaliacao.MotivoSemDados!));
 
-        var vinculos = local.Dados!.Vinculos.Recorte(query.Anos);
-        var salario = local.Dados.SalarioMedio.Recorte(query.Anos);
+        var vinculos = local.Dados!.Vinculos.Recorte(anos);
+        var salario = local.Dados.SalarioMedio.Recorte(anos);
         var series = new List<SerieDto> { vinculos.ParaDto() };
         series.Add(ipca.TemDados
             ? CalculadoraIndicadores.CorrigirPelaInflacao(salario, ipca.Dados!).ParaDto()
@@ -86,35 +90,12 @@ public sealed class AnaliseCarreiraService(
             avaliacao.Indicadores.Select(i => i.ParaDto()).ToList(),
             series,
             fontes,
-            avaliacao.Avisos,
+            [.. avaliacao.Avisos, .. AvisoPeriodo(query, ultimoAno)],
             Sugestao: null));
     }
 
-    /// <summary>Município pelo código IBGE, estado pela sigla/nome, região pelo nome; sem nada, o Brasil.</summary>
-    private async Task<(Localidade? Area, string? Erro)> ResolverAreaAsync(AnaliseQuery query, CancellationToken ct)
-    {
-        if (!string.IsNullOrWhiteSpace(query.Municipio))
-        {
-            var municipio = await repositorio.ObterMunicipioAsync(query.Municipio, ct);
-            return municipio is null ? (null, $"Não existe município com código IBGE {query.Municipio}.") : (municipio, null);
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.Uf))
-        {
-            var estado = Geografia.Estado(query.Uf);
-            return estado is null ? (null, $"Não existe o estado \"{query.Uf}\".") : (estado.Localidade, null);
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.Regiao))
-        {
-            var regiao = Geografia.Regiao(query.Regiao);
-            return regiao is null
-                ? (null, $"Não existe a região \"{query.Regiao}\". Use norte, nordeste, sudeste, sul ou centro-oeste.")
-                : (regiao.Localidade, null);
-        }
-
-        return (Localidade.Brasil, null);
-    }
+    private static IEnumerable<string> AvisoPeriodo(AnaliseQuery query, int ultimoAno) =>
+        query.AvisoPeriodo(ultimoAno) is { } aviso ? [aviso] : [];
 
     private static AnaliseCarreiraResponse SemDados(Ocupacao ocupacao, Localidade area, string motivo) => new(
         ocupacao.ParaDto(), area.ParaDto(), DadosSuficientes: false, Veredito: null,

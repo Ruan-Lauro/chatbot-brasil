@@ -92,6 +92,12 @@ public sealed class RegrasCarreira
     /// do que há de vagas com carteira: vira alerta no motivo, sem pontos extras.
     /// </summary>
     public decimal FormadosMuitosNoBrasil { get; init; } = 50m;
+
+    /// <summary>
+    /// Diferença (em pontos percentuais no período) entre a variação dos formados e a dos empregos
+    /// a partir da qual a concorrência "tende a aumentar" ou "tende a diminuir". Só informa, não pontua.
+    /// </summary>
+    public decimal DiferencaRitmoFormados { get; init; } = 10m;
 }
 
 /// <summary>
@@ -176,7 +182,6 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         DadosCarreira d, SerieEmprego base_, Localidade lugar, List<string> motivos, List<Indicador> indicadores)
     {
         var serie = base_.Vinculos.Recorte(d.Anos);
-        var cagr = serie.CalcularCagr();
         // Comparar o Brasil com ele mesmo não diz nada.
         var brasil = lugar.Nivel == NivelLocalidade.Brasil ? null : d.Brasil?.Vinculos.Recorte(d.Anos).CalcularCagr();
         if (lugar.Nivel != NivelLocalidade.Brasil)
@@ -187,36 +192,23 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         const string codigo = "crescimento_anual_emprego";
         var nome = $"Crescimento do emprego por ano {lugar.Em} ({serie.Periodo})";
-        if (cagr is null)
+        var t = TendenciaEmprego.Avaliar(serie, brasil, lugar,
+            regras.CrescimentoForte, regras.SaltoMinimoEmprego, regras.ParticipacaoMinimaSalto);
+        if (t is null)
         {
             indicadores.Add(Indicador.SemDado(codigo, nome, "%", d.FonteRais, "Série curta demais para medir a tendência."));
             return (null, false);
         }
 
-        var valor = Percentual(cagr)!.Value;
-        var frase = (valor >= 0
-            ? $"Empregos crescendo {Formatar.Percentual(cagr.Value)} ao ano {lugar.Em}"
-            : $"Empregos diminuindo {Formatar.Percentual(-cagr.Value)} ao ano {lugar.Em}") + CompararComBrasil(cagr.Value, brasil) + ".";
-
-        // Um ano fora da curva distorce o CAGR: nesse caso os pontos usam o ritmo típico.
-        var (salto, tipico) = SaltoQueDistorce(serie, cagr.Value, regras.SaltoMinimoEmprego);
-        var valorPontuado = tipico is null ? valor : Percentual(tipico)!.Value;
-        if (salto is not null && tipico is not null)
+        if (t.Tipico is not null)
         {
-            frase += salto.Taxa > 0
-                ? $" Mas quase todo esse crescimento veio de {salto.Ano} (+{Formatar.Percentual(salto.Taxa)} em um ano), " +
-                  "o que pode ser algo pontual, como uma contratação em massa; "
-                : $" Mas essa queda se concentra em {salto.Ano} ({Formatar.Percentual(salto.Taxa)} em um ano), " +
-                  "o que pode ser algo pontual, como um fechamento; ";
-            frase += $"no ritmo típico dos anos, a variação é de {Formatar.Percentual(tipico.Value)} ao ano.";
             indicadores.Add(Indicador.Informativo("crescimento_tipico_emprego",
-                $"Ritmo típico do emprego por ano {lugar.Em} (mediana)", valorPontuado, "%", d.FonteRais));
+                $"Ritmo típico do emprego por ano {lugar.Em} (mediana)", t.Tipico, "%", d.FonteRais));
         }
 
-        var pontos = valorPontuado > regras.CrescimentoForte ? 2 : valorPontuado >= 0 ? 1 : -2;
-        motivos.Add(frase);
-        indicadores.Add(new Indicador(codigo, nome, valor, "%", StatusDado.Ok, frase, d.FonteRais, pontos));
-        return (pontos, salto is not null);
+        motivos.Add(t.Frase);
+        indicadores.Add(new Indicador(codigo, nome, t.Valor, "%", StatusDado.Ok, t.Frase, d.FonteRais, t.Pontos));
+        return (t.Pontos, t.Salto is not null);
     }
 
     private int? AvaliarSalarioRelativo(DadosCarreira d, int ano, List<string> motivos, List<Indicador> indicadores)
@@ -408,6 +400,8 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
             indicadores.Add(new Indicador(codigo, nome, valor, "formados", StatusDado.Ok, frase, $"{fonte}; {d.FonteRais}", pontos));
         }
 
+        EvolucaoDosFormados(d, f, serieArea, cursos, fonte, motivos, indicadores);
+
         indicadores.Add(d.Area.Nivel == NivelLocalidade.Municipio
             ? Indicador.Informativo("cursos_publicos_cidade", $"Cursos públicos e gratuitos em {NomeDaCidade(d.Area)}",
                 f.PublicasNaCidade.Count, "cursos", fonte)
@@ -416,6 +410,53 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         motivos.Add(OndeEstudarDeGraca(d, f));
         return pontos;
     }
+
+    /// <summary>
+    /// Formados de anos atrás para hoje, comparados com os empregos da mesma área nos mesmos anos.
+    /// Só informa (sem pontos): o número de formados por vaga já entra no veredito.
+    /// </summary>
+    private void EvolucaoDosFormados(DadosCarreira d, DadosFormacao f, SerieEmprego? serieArea, string cursos,
+        string fonte, List<string> motivos, List<Indicador> indicadores)
+    {
+        if (f.HistoricoArea is not { Pontos.Count: >= 2 } historico) return;
+
+        var area = d.AreaFormacao;
+        var (inicio, fim) = (historico.Primeiro!, historico.Ultimo!);
+        if (inicio.Valor <= 0) return;
+        var variacao = fim.Valor / inicio.Valor - 1;
+        var frase = $"{Maiuscula(area.Em)}, os formados em {cursos} passaram de {Formatar.Numero(inicio.Valor)} ({inicio.Ano}) " +
+                    $"para {Formatar.Numero(fim.Valor)} ({fim.Ano}), {Sinal(variacao)}";
+
+        var empregosInicio = ValorNoAno(serieArea?.Vinculos, inicio.Ano);
+        var empregosFim = ValorNoAno(serieArea?.Vinculos, fim.Ano);
+        string fonteIndicador = fonte;
+        if (empregosInicio is > 0 && empregosFim is not null)
+        {
+            var variacaoEmpregos = empregosFim.Value / empregosInicio.Value - 1;
+            var diferenca = (variacao - variacaoEmpregos) * 100;
+            var empregosNoPeriodo = new SerieTemporal("Empregos", "vínculos",
+                serieArea!.Vinculos.Pontos.Where(p => p.Ano >= inicio.Ano && p.Ano <= fim.Ano));
+            var salto = empregosNoPeriodo.DetectarSalto(regras.SaltoMinimoEmprego, regras.ParticipacaoMinimaSalto);
+            frase += $"; os empregos formais da profissão {area.Em} variaram {Sinal(variacaoEmpregos)} no mesmo período" +
+                     (salto is not null
+                         ? $", mas com um salto em {salto.Ano} ({Sinal(salto.Taxa)} em um ano), então não dá para comparar os dois ritmos."
+                      : diferenca >= regras.DiferencaRitmoFormados ? ": a concorrência de recém-formados tende a aumentar."
+                      : diferenca <= -regras.DiferencaRitmoFormados ? ": a concorrência de recém-formados tende a diminuir."
+                      : ": formados e empregos crescem no mesmo ritmo.");
+            fonteIndicador = $"{fonte}; {d.FonteRais}";
+            motivos.Add(frase);
+        }
+        else
+        {
+            frase += ".";
+        }
+
+        indicadores.Add(new Indicador("variacao_formados", $"Variação dos formados {area.Em} ({inicio.Ano}–{fim.Ano})",
+            Percentual(variacao), "%", StatusDado.Ok, frase, fonteIndicador, Pontos: null));
+    }
+
+    /// <summary>0,5 → "+50,0%"; −0,1 → "-10,0%".</summary>
+    private static string Sinal(decimal taxa) => (taxa > 0 ? "+" : "") + Formatar.Percentual(taxa);
 
     /// <summary>Onde estudar de graça (sem pontos: ajuda quem vai estudar, não muda o mercado).</summary>
     private static string OndeEstudarDeGraca(DadosCarreira d, DadosFormacao f)
@@ -452,20 +493,8 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
     private static string Maiuscula(string texto) => texto.Length == 0 ? texto : char.ToUpper(texto[0]) + texto[1..];
 
-    /// <summary>
-    /// Um salto só distorce o resultado quando empurra a média do período para longe do ritmo
-    /// típico: salto para cima com mediana abaixo da média, ou para baixo com mediana acima.
-    /// Uma série que sobe vários anos e depois cai (ex.: salário em Picos) não é salto.
-    /// </summary>
-    private (Salto? Salto, decimal? Tipico) SaltoQueDistorce(SerieTemporal serie, decimal cagr, decimal variacaoMinima)
-    {
-        var salto = serie.DetectarSalto(variacaoMinima, regras.ParticipacaoMinimaSalto);
-        var tipico = salto is null ? null : serie.MedianaVariacaoAnual();
-        if (salto is null || tipico is null) return (null, null);
-
-        var distorce = salto.Taxa > 0 ? tipico < cagr : tipico > cagr;
-        return distorce ? (salto, tipico) : (null, null);
-    }
+    private (Salto? Salto, decimal? Tipico) SaltoQueDistorce(SerieTemporal serie, decimal cagr, decimal variacaoMinima) =>
+        TendenciaEmprego.SaltoQueDistorce(serie, cagr, variacaoMinima, regras.ParticipacaoMinimaSalto);
 
     /// <summary>Os cursos com mais formados primeiro; acima de 3, resume ("e mais 38 cursos").</summary>
     private static string ResumirCursos(IReadOnlyList<string> cursos) =>
@@ -480,23 +509,4 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         empregos is > 0 ? Math.Round(formados / empregos.Value * 100, 1) : null;
 
     private static decimal? Percentual(decimal? taxa) => Mapeamento.Percentual(taxa);
-
-    /// <summary>
-    /// Comparação escrita por extenso ("mais que", "enquanto no Brasil diminuem"…).
-    /// Versões curtas como "(abaixo do Brasil: 7,7%)" foram lidas ao contrário pela IA local.
-    /// </summary>
-    private static string CompararComBrasil(decimal local, decimal? brasil)
-    {
-        if (brasil is null) return "";
-        var b = brasil.Value;
-        var taxaBrasil = Formatar.Percentual(Math.Abs(b));
-
-        return (local >= 0, b >= 0) switch
-        {
-            (true, true) => $", {(local >= b ? "mais" : "menos")} que a média do Brasil ({taxaBrasil} ao ano)",
-            (true, false) => $", enquanto no Brasil diminuem {taxaBrasil} ao ano",
-            (false, true) => $", enquanto no Brasil crescem {taxaBrasil} ao ano",
-            (false, false) => $", {(local <= b ? "mais rápido" : "mais devagar")} que no Brasil ({taxaBrasil} ao ano)",
-        };
-    }
 }

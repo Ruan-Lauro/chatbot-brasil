@@ -53,6 +53,10 @@ public sealed class FonteEmpregoComCache(
     public Task<ResultadoFonte<SerieEmprego>> ObterSerieTotalAsync(Localidade local, CancellationToken ct = default) =>
         _cache.ObterAsync($"rais:total:{local.Chave}", _validade,
             () => interna.ObterSerieTotalAsync(local, ct), ct);
+
+    public Task<ResultadoFonte<SerieEmprego>> ObterSerieSetorAsync(string cnaeClasse, Localidade local, CancellationToken ct = default) =>
+        _cache.ObterAsync($"rais:setor:{cnaeClasse}:{local.Chave}", _validade,
+            () => interna.ObterSerieSetorAsync(cnaeClasse, local, ct), ct);
 }
 
 /// <summary>Decorator: coloca cache na frente de qualquer <see cref="IFonteInflacao"/>.</summary>
@@ -73,7 +77,29 @@ public sealed class FonteDemografiaComCache(
     private readonly CacheDeFonte _cache = new(cache, relogio);
     private readonly TimeSpan _validade = TimeSpan.FromDays(opcoes.Value.ValidadePopulacaoDias);
 
-    public Task<ResultadoFonte<SerieTemporal>> ObterPopulacaoAsync(Municipio municipio, CancellationToken ct = default) =>
-        _cache.ObterAsync($"populacao:{municipio.CodigoIbge}", _validade,
-            () => interna.ObterPopulacaoAsync(municipio, ct), ct);
+    public Task<ResultadoFonte<SerieTemporal>> ObterPopulacaoAsync(Localidade local, CancellationToken ct = default) =>
+        _cache.ObterAsync($"populacao:{local.Chave}", _validade,
+            () => interna.ObterPopulacaoAsync(local, ct), ct);
+}
+
+/// <summary>Decorator: coloca cache na frente de qualquer <see cref="IFonteRenda"/> (o PIB sai uma vez por ano).</summary>
+public sealed class FonteRendaComCache(
+    IFonteRenda interna, ICacheDados cache, TimeProvider relogio, IOptions<CacheOptions> opcoes) : IFonteRenda
+{
+    private readonly CacheDeFonte _cache = new(cache, relogio);
+    private readonly TimeSpan _validade = TimeSpan.FromDays(opcoes.Value.ValidadePopulacaoDias);
+
+    public Task<ResultadoFonte<SerieTemporal>> ObterPibAsync(Localidade local, CancellationToken ct = default) =>
+        _cache.ObterAsync($"pib:{local.Chave}", _validade, () => interna.ObterPibAsync(local, ct), ct);
+}
+
+/// <summary>Decorator: coloca cache na frente de qualquer <see cref="IFonteEmpresas"/>.</summary>
+public sealed class FonteEmpresasComCache(
+    IFonteEmpresas interna, ICacheDados cache, TimeProvider relogio, IOptions<CacheOptions> opcoes) : IFonteEmpresas
+{
+    private readonly CacheDeFonte _cache = new(cache, relogio);
+    private readonly TimeSpan _validade = TimeSpan.FromDays(opcoes.Value.ValidadeCnpjDias);
+
+    public Task<ResultadoFonte<Empresa>> ObterEmpresaAsync(string cnpj, CancellationToken ct = default) =>
+        _cache.ObterAsync($"cnpj:{cnpj}", _validade, () => interna.ObterEmpresaAsync(cnpj, ct), ct);
 }

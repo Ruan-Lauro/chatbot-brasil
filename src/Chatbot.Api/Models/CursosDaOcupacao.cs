@@ -87,6 +87,31 @@ public static class CursosDaOcupacao
         ["2321"] = ["0114E03", "0114E05"],
     };
 
+    /// <summary>
+    /// Códigos CINE que mudaram na revisão usada a partir do Censo de 2024 (cursos de computação).
+    /// Os Censos antigos são gravados com o código atual, para a série de formados ser comparável.
+    /// </summary>
+    private static readonly Dictionary<string, string> CodigosAntigos = new()
+    {
+        ["0613J01"] = "0681J01", // Jogos digitais
+        ["0614C01"] = "0613C01", // Ciência da computação
+        ["0614I01"] = "0613I01", // Inteligência artificial
+        ["0615S01"] = "0612S01", // Segurança da informação
+        ["0615S02"] = "0613S01", // Sistemas de informação
+        ["0615S03"] = "0613S02", // Sistemas para internet
+        ["0616E01"] = "0714E04", // Engenharia de computação (DCN Computação) → Engenharia de computação
+        ["0616I01"] = "0613I02", // Internet das coisas
+        ["0616S01"] = "0714S03", // Sistemas embarcados
+        ["0617A01"] = "0681A01", // Agrocomputação
+        ["0617C01"] = "0681C01", // Ciência de dados
+        ["0617C02"] = "0681C02", // TIC em biociências e saúde
+        ["0617C03"] = "0681C03", // Criação digital
+        ["0199P01"] = "0119P01", // Programas de educação em definição
+    };
+
+    /// <summary>Código CINE usado a partir de 2024 (o próprio código, se não mudou).</summary>
+    public static string CodigoAtual(string cine) => CodigosAntigos.GetValueOrDefault(cine, cine);
+
     public static IReadOnlyList<string> Codigos(string cboFamilia) =>
         Todos.TryGetValue(cboFamilia, out var codigos) ? codigos : [];
 

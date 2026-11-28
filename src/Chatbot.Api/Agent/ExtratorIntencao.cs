@@ -18,7 +18,11 @@ public sealed record IntencaoExtraida(
     string? Municipio,
     string? Uf,
     int Anos,
-    string? Regiao = null);
+    string? Regiao = null,
+    string? Setor = null,
+    string? Cnpj = null,
+    int? Desde = null,
+    int? Ate = null);
 
 /// <summary>
 /// Passo 1 do agente: a IA transforma a pergunta livre em JSON (saída estruturada).
@@ -36,6 +40,7 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
           "properties": {
             "intencao": { "type": "string", "enum": ["carreira", "negocio", "fora_do_escopo"] },
             "ocupacoes": { "type": "array", "items": { "type": "string" }, "maxItems": 3 },
+            "setor": { "type": ["string", "null"] },
             "municipio": { "type": ["string", "null"] },
             "uf": { "type": ["string", "null"] },
             "regiao": { "anyOf": [
@@ -43,7 +48,7 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
               { "type": "null" } ] },
             "anos": { "type": ["integer", "null"] }
           },
-          "required": ["intencao", "ocupacoes", "municipio", "uf", "regiao", "anos"]
+          "required": ["intencao", "ocupacoes", "setor", "municipio", "uf", "regiao", "anos"]
         }
         """).RootElement.Clone();
 
@@ -102,7 +107,15 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
 
         var regiao = Geografia.Regiao(Texto(raiz, "regiao"))?.Nome;
 
-        return new IntencaoExtraida(tipo, ocupacoes, Texto(raiz, "municipio"), uf, Math.Clamp(anos ?? AnosPadrao, 2, 15), regiao);
+        // CNPJ escrito na pergunta é sempre sobre negócio, mesmo que a IA diga outra coisa.
+        var cnpj = Models.Cnpj.NaPergunta(pergunta);
+        if (cnpj is not null) tipo = TipoIntencao.Negocio;
+
+        // Anos escritos ("de 2020 a 2026") são lidos pelo código: a IA fazia a conta e errava o início.
+        var periodo = Models.Periodo.NaPergunta(pergunta);
+
+        return new IntencaoExtraida(tipo, ocupacoes, Texto(raiz, "municipio"), uf, Math.Clamp(anos ?? AnosPadrao, 2, 15), regiao,
+            Texto(raiz, "setor"), cnpj, periodo?.Desde, periodo?.Ate);
     }
 
     private static string? Texto(JsonElement raiz, string campo) =>

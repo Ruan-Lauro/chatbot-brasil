@@ -66,6 +66,29 @@ public class FonteEducacaoBancoTests
     }
 
     [Fact]
+    public async Task Monta_o_historico_de_formados_da_area_com_todos_os_anos_importados()
+    {
+        var fonte = await Criar(
+            Formados("PI", "0913E01", 1123, ano: 2019),
+            Formados("PI", "0913E01", 1050, ano: 2022),
+            Formados("MG", "0913E01", 4000, ano: 2022),
+            Formados("PI", "0421D01", 1800, ano: 2022, nome: "Direito"),
+            Formados("PI", "0913E01", 1216));
+
+        var historico = (await fonte.ObterFormacaoAsync("2235", Picos))!.Dados!.HistoricoArea!;
+
+        Assert.Equal([new PontoSerie(2019, 1123), new PontoSerie(2022, 1050), new PontoSerie(2024, 1216)], historico.Pontos);
+    }
+
+    [Fact]
+    public async Task Com_um_ano_so_nao_ha_historico()
+    {
+        var fonte = await Criar(Formados("PI", "0913E01", 1216));
+
+        Assert.Null((await fonte.ObterFormacaoAsync("2235", Picos))!.Dados!.HistoricoArea);
+    }
+
+    [Fact]
     public async Task Licenciaturas_entram_pelo_prefixo_do_codigo()
     {
         var fonte = await Criar(

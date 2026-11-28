@@ -4,6 +4,7 @@ using Chatbot.Api.Configuration;
 using Chatbot.Api.Controllers;
 using Chatbot.Api.Data;
 using Chatbot.Api.Integrations;
+using Chatbot.Api.Integrations.BrasilApi;
 using Chatbot.Api.Integrations.Cache;
 using Chatbot.Api.Integrations.DataViva;
 using Chatbot.Api.Integrations.Ibge;
@@ -47,6 +48,13 @@ builder.Services.AddHttpClient<SidraClient>((sp, http) =>
         http.BaseAddress = new Uri(sp.GetRequiredService<IOptions<FontesOptions>>().Value.Ibge.UrlBase))
     .AddStandardResilienceHandler(ConfigurarResiliencia);
 
+builder.Services.AddHttpClient<BrasilApiClient>((sp, http) =>
+    {
+        http.BaseAddress = new Uri(sp.GetRequiredService<IOptions<FontesOptions>>().Value.BrasilApi.UrlBase);
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("ValeAPena-Chatbot/1.0"); // a BrasilAPI limita clientes sem identificação
+    })
+    .AddStandardResilienceHandler(ConfigurarResiliencia);
+
 builder.Services.AddHttpClient<IbgeLocalidadesClient>((sp, http) =>
         http.BaseAddress = new Uri(sp.GetRequiredService<IOptions<FontesOptions>>().Value.Ibge.UrlBase))
     .AddStandardResilienceHandler(ConfigurarResiliencia);
@@ -60,6 +68,11 @@ builder.Services.AddScoped<IFonteDemografia>(sp => ActivatorUtilities.CreateInst
     sp, sp.GetRequiredService<SidraClient>()));
 builder.Services.AddScoped<IFonteInflacao>(sp => ActivatorUtilities.CreateInstance<FonteInflacaoComCache>(
     sp, sp.GetRequiredService<SidraClient>()));
+builder.Services.AddScoped<IFonteRenda>(sp => ActivatorUtilities.CreateInstance<FonteRendaComCache>(
+    sp, sp.GetRequiredService<SidraClient>()));
+builder.Services.AddScoped<IFonteEmpresas>(sp => ActivatorUtilities.CreateInstance<FonteEmpresasComCache>(
+    sp, sp.GetRequiredService<BrasilApiClient>()));
+builder.Services.AddScoped<IFonteSetores>(sp => sp.GetRequiredService<DataVivaClient>());
 builder.Services.AddScoped<IFonteOcupacoes>(sp => sp.GetRequiredService<DataVivaClient>());
 builder.Services.AddScoped<IFonteMunicipios>(sp => sp.GetRequiredService<IbgeLocalidadesClient>());
 builder.Services.AddScoped<IFonteEducacao, FonteEducacaoBanco>();   // Censo Superior já importado no banco
@@ -73,6 +86,10 @@ builder.Services.AddScoped<EmpregoOcupacaoService>();
 builder.Services.AddSingleton(builder.Configuration.GetSection("RegrasCarreira").Get<RegrasCarreira>() ?? new RegrasCarreira());
 builder.Services.AddSingleton<IAvaliador<DadosCarreira>, AvaliadorCarreira>();
 builder.Services.AddScoped<IAnaliseCarreiraService, AnaliseCarreiraService>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("RegrasSetor").Get<RegrasSetor>() ?? new RegrasSetor());
+builder.Services.AddSingleton<IAvaliador<DadosSetor>, AvaliadorSetor>();
+builder.Services.AddScoped<IAnaliseSetorService, AnaliseSetorService>();
+builder.Services.AddScoped<IAnaliseEmpresaService, AnaliseEmpresaService>();
 
 // ---- Agente de chat: IA local (Ollama) ou na nuvem (Anthropic), escolhida em Ia:Provedor ----
 builder.Services.Configure<IaOptions>(builder.Configuration.GetSection(IaOptions.Secao));

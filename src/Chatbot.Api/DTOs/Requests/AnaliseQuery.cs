@@ -23,6 +23,19 @@ public sealed class AnaliseQuery : IValidatableObject
     [Range(2, 15, ErrorMessage = "O período deve ficar entre 2 e 15 anos.")]
     public int Anos { get; init; } = 5;
 
+    /// <summary>Ano inicial (ex.: 2020). Quando informado, vale no lugar de <see cref="Anos"/>.</summary>
+    [Range(1990, 2100, ErrorMessage = "Informe um ano entre 1990 e 2100.")]
+    public int? Desde { get; init; }
+
+    /// <summary>Ano final pedido (só para avisar quando os dados não chegam até ele).</summary>
+    [Range(1990, 2100, ErrorMessage = "Informe um ano entre 1990 e 2100.")]
+    public int? Ate { get; init; }
+
+    /// <summary>Quantos anos analisar, dado o último ano com dados.</summary>
+    public int AnosAte(int ultimoAno) => Models.Periodo.Anos(Desde, Anos, ultimoAno);
+
+    public string? AvisoPeriodo(int ultimoAno) => Models.Periodo.Aviso(Desde, Ate, ultimoAno);
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         var informados = new[] { Municipio, Uf, Regiao }.Count(v => !string.IsNullOrWhiteSpace(v));

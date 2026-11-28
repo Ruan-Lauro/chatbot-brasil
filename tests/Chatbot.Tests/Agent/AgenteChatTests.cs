@@ -18,6 +18,9 @@ public class AgenteChatTests
     private readonly IModeloLinguagem _modelo = Substitute.For<IModeloLinguagem>();
     private readonly IRepositorioReferencia _repositorio = Substitute.For<IRepositorioReferencia>();
     private readonly IAnaliseCarreiraService _analise = Substitute.For<IAnaliseCarreiraService>();
+    private readonly IAnaliseSetorService _setor = Substitute.For<IAnaliseSetorService>();
+    private readonly IAnaliseEmpresaService _empresa = Substitute.For<IAnaliseEmpresaService>();
+    private static readonly Setor Padaria = new("47211", "Comércio varejista de produtos de padaria", "G");
 
     private const string TextoBom =
         "Sim, vale a pena. O emprego cresce 4,9% ao ano em Juiz de Fora e o salário de R$ 3.448,52 fica 12,6% acima da média.";
@@ -57,7 +60,8 @@ public class AgenteChatTests
         comDados ? null : new SugestaoDto("Sem vínculos formais.", ["Perfil da cidade"], "Como está o emprego de [ocupação] em [cidade]?"));
 
     private AgenteChat Criar() => new(
-        new ExtratorIntencao(_modelo), new RedatorResposta(_modelo), _repositorio, _analise, NullLogger<AgenteChat>.Instance);
+        new ExtratorIntencao(_modelo), new RedatorResposta(_modelo), _repositorio, _analise, NullLogger<AgenteChat>.Instance,
+        analiseSetor: _setor, analiseEmpresa: _empresa);
 
     private async Task<ChatResponse> Perguntar(string pergunta = "Vale a pena ser técnico de enfermagem em Juiz de Fora?")
     {
@@ -132,15 +136,157 @@ public class AgenteChatTests
         await _modelo.Received(1).GerarAsync(Arg.Any<PedidoModelo>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Pergunta_sobre_negocio_avisa_que_chega_em_outra_etapa()
+    // ---- Fase 4: negócio e CNPJ ----
+
+    private const string TextoNegocio =
+        "Depende. O setor cresce 1,6% ao ano em Juiz de Fora (MG), mas há 291 habitantes por emprego, contra 756 no Brasil.";
+
+    private static AnaliseSetorResponse AnaliseSetor() => new(
+        new SetorDto("47211", Padaria.Nome, "G"),
+        new LocalDto("municipio", "3136702", "Juiz de Fora (MG)"),
+        true,
+        new VereditoDto("amarelo", "Depende", 0, "alta",
+            ["Empregos crescendo 1,6% ao ano em Juiz de Fora (MG), igual à média do Brasil (1,6% ao ano).",
+             "Em Juiz de Fora (MG) há 291 habitantes para cada emprego formal no setor; no Brasil, 756: já há muita oferta."]),
+        [], [], [new FonteDto("RAIS", "2020–2025", DateTimeOffset.UnixEpoch, false)],
+        ["A RAIS conta só empregos formais.", "Análise educativa do mercado do setor; não é recomendação de investimento."], null);
+
+    private void NegocioConfigurado(string setor = "padaria")
     {
-        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"municipio":"Juiz de Fora","uf":"MG","anos":null}""");
+        IaExtrai($$"""{"intencao":"negocio","ocupacoes":[],"setor":"{{setor}}","municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+        IaRedige(TextoNegocio);
+        _repositorio.BuscarSetoresAsync("padaria", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new SetorEncontrado(Padaria, "Padaria e confeitaria com predominância de revenda")]);
+        _setor.ObterAsync("47211", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(AnaliseSetor()));
+    }
+
+    [Fact]
+    public async Task Pergunta_de_negocio_analisa_o_mercado_do_setor_na_cidade()
+    {
+        NegocioConfigurado();
 
         var resposta = await Perguntar("Vale a pena abrir uma padaria em Juiz de Fora?");
 
+        Assert.True(resposta.DadosSuficientes);
+        Assert.Equal(TextoNegocio, resposta.Resposta);
+        Assert.Equal("amarelo", resposta.Veredito!.Nivel);
+        Assert.Equal("negocio", resposta.Entendimento!.Intencao);
+        Assert.Equal("47211", resposta.Entendimento.CnaeClasse);
+        Assert.Equal(Padaria.Nome, resposta.Entendimento.Setor);
+        Assert.Contains(resposta.Avisos, a => a.Contains("não é recomendação de investimento"));
+        await _setor.Received(1).ObterAsync("47211", Arg.Is<AnaliseQuery>(q => q.Municipio == "3136702"), Arg.Any<CancellationToken>());
+        await _analise.DidNotReceive().ObterAsync(Arg.Any<string>(), Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Negocio_nao_mostra_ocupacao_nem_repete_o_aviso_de_investimento()
+    {
+        // Caso real: "abrir uma Padaria em Picos" — a IA devolveu ocupacoes ["Padrao"] junto com o setor.
+        NegocioConfigurado();
+        IaExtrai("""{"intencao":"negocio","ocupacoes":["Padrao"],"setor":"padaria","municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+
+        var resposta = await Perguntar("Vale a pena abrir uma padaria em Juiz de Fora?");
+
+        Assert.Null(resposta.Entendimento!.Ocupacao);
+        Assert.Single(resposta.Avisos, a => a.Contains("recomendação"));
+    }
+
+    [Fact]
+    public async Task Redacao_de_negocio_usa_o_prompt_proprio_e_os_fatos_do_setor()
+    {
+        NegocioConfigurado();
+
+        await Perguntar("Vale a pena abrir uma padaria em Juiz de Fora?");
+
+        await _modelo.Received(1).GerarAsync(Arg.Is<PedidoModelo>(p => !p.Esquema.HasValue
+            && p.Sistema.Contains("negócio")
+            && p.Mensagens[0].Texto.Contains("Setor: Comércio varejista de produtos de padaria")), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Negocio_sem_tipo_de_negocio_pergunta_qual()
+    {
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+
+        var resposta = await Perguntar("Vale a pena abrir um negócio em Juiz de Fora?");
+
         Assert.False(resposta.DadosSuficientes);
-        Assert.Contains("negócio", resposta.Resposta, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Qual tipo de negócio", resposta.Resposta);
+    }
+
+    [Fact]
+    public async Task Negocio_com_nome_popular_que_a_IA_nao_passou_usa_a_lista_de_nomes()
+    {
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+        _repositorio.ObterSetorAsync("47717", Arg.Any<CancellationToken>())
+            .Returns(new Setor("47717", "Comércio varejista de produtos farmacêuticos", "G"));
+        _setor.ObterAsync("47717", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(AnaliseSetor()));
+
+        await Perguntar("Vale a pena abrir uma farmácia em Juiz de Fora?");
+
+        await _setor.Received(1).ObterAsync("47717", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Setor_que_a_IA_descreveu_diferente_do_catalogo_usa_o_nome_popular_da_pergunta()
+    {
+        // Caso real: "abrir uma empresa de construir software em Picos" → setor "empresa de construção de software".
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":"empresa de construção de software","municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+        IaRedige(TextoNegocio);
+        _repositorio.ObterSetorAsync("62015", Arg.Any<CancellationToken>())
+            .Returns(new Setor("62015", "Desenvolvimento de programas de computador sob encomenda", "J"));
+        _setor.ObterAsync("62015", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(AnaliseSetor()));
+
+        await Perguntar("Vale a pena abrir uma empresa de construir software em Juiz de Fora?");
+
+        await _setor.Received(1).ObterAsync("62015", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Setor_que_nao_existe_no_catalogo_avisa()
+    {
+        NegocioConfigurado(setor: "nave espacial");
+
+        var resposta = await Perguntar("Vale a pena abrir uma fábrica de naves espaciais em Juiz de Fora?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("nave espacial", resposta.Resposta);
+        Assert.Single(resposta.Avisos, a => a.Contains("recomendação"));
+    }
+
+    [Fact]
+    public async Task Pergunta_com_CNPJ_analisa_o_mercado_da_empresa()
+    {
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+        IaRedige(TextoNegocio);
+        var empresa = new EmpresaDto("11.222.333/0001-81", "PADARIA EXEMPLO LTDA", null, "ATIVA", "4721102",
+            "Padaria e confeitaria com predominância de revenda", "JUIZ DE FORA", "MG", "MICRO EMPRESA", new DateOnly(2015, 3, 10));
+        _empresa.ObterAsync("11222333000181", Arg.Any<CancellationToken>()).Returns(ResultadoServico<AnaliseEmpresaResponse>.Ok(
+            new AnaliseEmpresaResponse(empresa, AnaliseSetor(), [AnaliseEmpresaService.AvisoEmpresa])));
+
+        var resposta = await Perguntar("Como está o mercado da empresa 11.222.333/0001-81?");
+
+        Assert.True(resposta.DadosSuficientes);
+        Assert.Equal("47211", resposta.Entendimento!.CnaeClasse);
+        Assert.Contains(resposta.Avisos, a => a.Contains("LGPD"));
+        await _modelo.Received(1).GerarAsync(Arg.Is<PedidoModelo>(p => !p.Esquema.HasValue
+            && p.Mensagens[0].Texto.Contains("PADARIA EXEMPLO LTDA")), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CNPJ_que_a_Receita_nao_conhece_responde_sem_dados()
+    {
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+        _empresa.ObterAsync("11222333000181", Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseEmpresaResponse>.NaoEncontrado("O CNPJ não foi encontrado no cadastro da Receita Federal."));
+
+        var resposta = await Perguntar("E a empresa 11222333000181?");
+
+        Assert.False(resposta.DadosSuficientes);
+        Assert.Contains("não foi encontrado", resposta.Resposta);
     }
 
     [Fact]
@@ -154,6 +300,25 @@ public class AgenteChatTests
             Arg.Is<AnaliseQuery>(q => q.Municipio == null && q.Uf == null && q.Regiao == null), Arg.Any<CancellationToken>());
         Assert.Equal("brasil", resposta.Entendimento!.NivelLocal);
         Assert.Contains(resposta.Avisos, a => a.Contains("Brasil inteiro"));
+    }
+
+    [Fact]
+    public async Task Nome_popular_da_profissao_vem_antes_da_busca_no_catalogo()
+    {
+        // Caso real: "desenvolvedor" no catálogo CBO só aparece em 3171 (técnicos), a família menor.
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["desenvolvedor"],"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+        var ti = new Ocupacao("2124", "Analistas de tecnologia da informação");
+        _repositorio.ObterOcupacaoAsync("2124", Arg.Any<CancellationToken>()).Returns(ti);
+        _repositorio.BuscarOcupacoesAsync("desenvolvedor", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new OcupacaoEncontrada(new Ocupacao("3171", "Técnicos de desenvolvimento de sistemas e aplicações"), "Programador")]);
+        _analise.ObterAsync("2124", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise()));
+
+        var resposta = await Perguntar("De 2020 a 2026 o mercado de desenvolvedor cresceu ou diminuiu no Brasil?");
+
+        await _analise.Received(1).ObterAsync("2124", Arg.Is<AnaliseQuery>(q => q.Desde == 2020 && q.Ate == 2026), Arg.Any<CancellationToken>());
+        Assert.Equal("2124", resposta.Entendimento!.CboFamilia);
+        Assert.Contains(resposta.Avisos, a => a.Contains("3171"));
     }
 
     [Fact]
