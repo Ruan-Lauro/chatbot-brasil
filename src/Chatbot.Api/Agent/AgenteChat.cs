@@ -6,6 +6,7 @@ using Chatbot.Api.DTOs.Responses;
 using Chatbot.Api.Models;
 using Chatbot.Api.Models.Enums;
 using Chatbot.Api.Services;
+using Chatbot.Api.Services.Analise;
 using Microsoft.Extensions.Options;
 
 namespace Chatbot.Api.Agent;
@@ -76,6 +77,15 @@ public sealed partial class AgenteChat(
         if (intencao is null)
             return Ok(SemDados("Não consegui entender a pergunta.", "Não entendi a pergunta.", null));
 
+        intencao = ManterAssuntoDaConversa(intencao, pedido.Pergunta, pedido.Contexto);
+        var comparar = await ResolverComparacaoAsync(intencao, pedido, ct);
+
+        // Comparação pelos botões, ou "compare com Teresina" (a IA pôs Teresina como o lugar da pergunta):
+        // o primeiro lugar é o da conversa.
+        var lugarFixo = comparar is not null && (pedido.CompararCom is not null || MesmoLugar(intencao.Municipio, comparar))
+            ? await LugarDoContextoAsync(pedido.Contexto, ct)
+            : null;
+
         switch (intencao.Tipo)
         {
             case TipoIntencao.ForaDoEscopo:
@@ -83,7 +93,7 @@ public sealed partial class AgenteChat(
                     "Eu analiso o mercado de trabalho brasileiro com dados públicos. Essa pergunta está fora do que consigo responder.",
                     "Pergunta fora do tema mercado de trabalho.", Entendimento(intencao)));
             case TipoIntencao.Negocio:
-                return await ResponderNegocioAsync(intencao, pedido.Pergunta, ct, pedido.Contexto);
+                return await ResponderNegocioAsync(intencao, pedido.Pergunta, ct, pedido.Contexto, comparar, lugarFixo);
         }
 
         // 2. Transformar nomes em códigos. Sem profissão na pergunta, vale a da conversa ("e em Teresina?").
@@ -99,7 +109,7 @@ public sealed partial class AgenteChat(
         }
 
         // Onde: cidade, estado, região, o lugar da conversa ou o Brasil inteiro (quando nada disso).
-        var lugar = await ResolverLugarAsync(intencao, pedido.Pergunta, ct, contexto);
+        var lugar = lugarFixo ?? await ResolverLugarAsync(intencao, pedido.Pergunta, ct, contexto);
         if (lugar.Ambiguos.Count > 1)
         {
             return Ok(new ChatResponse(
@@ -147,6 +157,18 @@ public sealed partial class AgenteChat(
         if (resultado.Status == StatusServico.NaoEncontrado)
             return Ok(SemDados(resultado.Mensagem!, resultado.Mensagem!, entendimento));
 
+        // "Compare Picos e Teresina": o mesmo assunto nos dois lugares, lado a lado.
+        if (SegundoLugar(comparar, area) is { } areaB)
+        {
+            var resultadoB = await analise.ObterAsync(ocupacao.CboFamilia, Consulta(areaB, intencao), ct);
+            if (resultadoB.Status == StatusServico.Indisponivel)
+                return ResultadoServico<ChatResponse>.Indisponivel(resultadoB.Mensagem!);
+            return await CompararAsync(pedido.Pergunta, ocupacao.Nome, entendimento,
+                Comparado(resultado.Valor!), resultadoB.Valor is { } b ? Comparado(b) : SemDadosNoLugar(areaB),
+                [.. resultado.Valor!.Fontes, .. resultadoB.Valor?.Fontes ?? []],
+                [.. resultado.Valor!.Avisos, .. resultadoB.Valor?.Avisos ?? []], ct);
+        }
+
         var dados = resultado.Valor!;
         if (!dados.DadosSuficientes || dados.Veredito is null)
         {
@@ -173,7 +195,8 @@ public sealed partial class AgenteChat(
     /// carreira, com o avaliador de setor. Com CNPJ, o lugar e o setor vêm do cadastro da empresa.
     /// </summary>
     private async Task<ResultadoServico<ChatResponse>> ResponderNegocioAsync(
-        IntencaoExtraida intencao, string pergunta, CancellationToken ct, ContextoConversa? contexto = null)
+        IntencaoExtraida intencao, string pergunta, CancellationToken ct, ContextoConversa? contexto = null,
+        LugarResolvido? comparar = null, LugarResolvido? lugarFixo = null)
     {
         if (analiseSetor is null || analiseEmpresa is null)
             return Ok(SemDadosNegocio("A análise de negócios não está disponível neste servidor.", "Análise de negócio desligada.",
@@ -188,6 +211,17 @@ public sealed partial class AgenteChat(
                 return Ok(SemDadosNegocio(empresa.Mensagem!, empresa.Mensagem!, Entendimento(intencao)));
 
             var e = empresa.Valor!;
+            if (e.MercadoBrasil is { DadosSuficientes: true } brasil)
+            {
+                var setorEmpresa = new Setor(e.Mercado.Setor.CnaeClasse, e.Mercado.Setor.Nome, e.Mercado.Setor.Secao);
+                var entendimentoEmpresa = Entendimento(intencao, setor: setorEmpresa) with
+                {
+                    Local = e.Mercado.Local.Nome, NivelLocal = e.Mercado.Local.Nivel, CodigoLocal = e.Mercado.Local.Codigo,
+                };
+                return await CompararAsync(pergunta, e.Mercado.Setor.Nome, entendimentoEmpresa,
+                    Comparado(e.Mercado), Comparado(brasil), [.. e.Mercado.Fontes, .. brasil.Fontes],
+                    [.. e.Avisos, .. e.Mercado.Avisos], ct);
+            }
             return await RedigirNegocioAsync(pergunta, intencao, e.Mercado, e.Empresa, e.Avisos, [], ct);
         }
 
@@ -205,7 +239,7 @@ public sealed partial class AgenteChat(
                     "Tente descrever o ramo de outro jeito.", "Tipo de negócio não encontrado.", Entendimento(intencao)));
         }
 
-        var lugar = await ResolverLugarAsync(intencao, pergunta, ct, contexto);
+        var lugar = lugarFixo ?? await ResolverLugarAsync(intencao, pergunta, ct, contexto);
         if (lugar.Ambiguos.Count > 1)
         {
             return Ok(new ChatResponse(
@@ -228,6 +262,18 @@ public sealed partial class AgenteChat(
             return ResultadoServico<ChatResponse>.Indisponivel(resultado.Mensagem!);
         if (resultado.Status == StatusServico.NaoEncontrado)
             return Ok(SemDadosNegocio(resultado.Mensagem!, resultado.Mensagem!, Entendimento(intencao, setor: setor)));
+
+        if (SegundoLugar(comparar, lugar.Area) is { } areaB)
+        {
+            var resultadoB = await analiseSetor.ObterAsync(setor.CnaeClasse, Consulta(areaB, intencao), ct);
+            if (resultadoB.Status == StatusServico.Indisponivel)
+                return ResultadoServico<ChatResponse>.Indisponivel(resultadoB.Mensagem!);
+            var entendimentoA = Entendimento(intencao, municipio: lugar.Municipio, area: lugar.Area, setor: setor);
+            return await CompararAsync(pergunta, setor.Nome, entendimentoA,
+                Comparado(resultado.Valor!), resultadoB.Valor is { } b ? Comparado(b) : SemDadosNoLugar(areaB),
+                [.. resultado.Valor!.Fontes, .. resultadoB.Valor?.Fontes ?? []],
+                [.. resultado.Valor!.Avisos, .. resultadoB.Valor?.Avisos ?? []], ct);
+        }
 
         return await RedigirNegocioAsync(pergunta, intencao, resultado.Valor!, null, [], avisosDoLugar, ct, lugar.Municipio);
     }
@@ -331,10 +377,13 @@ public sealed partial class AgenteChat(
         return new(Localidade.Brasil, null, [], false);
     }
 
-    private async Task<LugarResolvido?> LugarDoContextoAsync(ContextoConversa? contexto, CancellationToken ct)
+    private Task<LugarResolvido?> LugarDoContextoAsync(ContextoConversa? contexto, CancellationToken ct) =>
+        LugarPorCodigoAsync(contexto?.NivelLocal, contexto?.CodigoLocal, ct);
+
+    private async Task<LugarResolvido?> LugarPorCodigoAsync(string? nivel, string? codigoLocal, CancellationToken ct)
     {
-        if (contexto?.NivelLocal is not { } nivel) return null;
-        var codigo = contexto.CodigoLocal ?? "";
+        if (nivel is null) return null;
+        var codigo = codigoLocal ?? "";
         switch (nivel)
         {
             case "municipio":
@@ -351,6 +400,100 @@ public sealed partial class AgenteChat(
 
     [GeneratedRegex(@"\bbrasil\b")]
     private static partial Regex RegexBrasil();
+
+    // ---- Assunto da conversa ----
+
+    /// <summary>
+    /// Caso real: na conversa sobre o negócio de software em Picos, "compare … nessa área" voltou da IA
+    /// como a profissão "desenvolvedor", que não estava na pergunta. Com conversa em andamento, a
+    /// profissão ou o negócio da IA só valem se estiverem escritos na pergunta nova; senão, continua o
+    /// assunto da conversa.
+    /// </summary>
+    private static IntencaoExtraida ManterAssuntoDaConversa(IntencaoExtraida i, string pergunta, ContextoConversa? contexto)
+    {
+        if (contexto?.Intencao is not { } assunto || i.Tipo == TipoIntencao.ForaDoEscopo || i.Cnpj is not null) return i;
+
+        var normalizada = TextoBusca.Normalizar(pergunta);
+        var temProfissao = i.Ocupacoes.Any(o => EscritoNaPergunta(o, normalizada)) || NomesDeProfissao.Familia(pergunta) is not null;
+        var temNegocio = (i.Setor is { } setor && EscritoNaPergunta(setor, normalizada)) || NomesDeNegocio.Classe(pergunta) is not null;
+        if (temProfissao || temNegocio)
+            return i with { Ocupacoes = temProfissao ? i.Ocupacoes : [], Setor = temNegocio ? i.Setor : null };
+
+        return i with
+        {
+            Tipo = assunto == "negocio" ? TipoIntencao.Negocio : TipoIntencao.Carreira,
+            Ocupacoes = [],
+            Setor = null,
+        };
+    }
+
+    /// <summary>Alguma palavra significativa do nome (5+ letras, no singular) aparece na pergunta.</summary>
+    private static bool EscritoNaPergunta(string nome, string perguntaNormalizada)
+    {
+        var palavras = TextoBusca.Normalizar(nome).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => p.Length >= 5).Select(NomesDeNegocio.Singular).ToList();
+        return palavras.Count == 0
+            ? perguntaNormalizada.Contains(TextoBusca.Normalizar(nome))
+            : palavras.Any(perguntaNormalizada.Contains);
+    }
+
+    // ---- Comparação entre dois lugares ----
+
+    /// <summary>O segundo lugar: escolhido nos botões (com código) ou escrito na pergunta (pela IA, conferido).</summary>
+    private async Task<LugarResolvido?> ResolverComparacaoAsync(IntencaoExtraida i, ChatRequest pedido, CancellationToken ct)
+    {
+        if (pedido.CompararCom is { } escolhido)
+            return await LugarPorCodigoAsync(escolhido.NivelLocal, escolhido.CodigoLocal, ct);
+
+        if (i.CompararCom is not { } nome) return null;
+        var normalizada = TextoBusca.Normalizar(pedido.Pergunta);
+        if (!EscritoNaPergunta(nome, normalizada)) return null;
+
+        if (TextoBusca.Normalizar(nome) == "brasil") return new(Localidade.Brasil, null, [], true);
+        if (Geografia.Regiao(nome) is { } regiao) return new(regiao.Localidade, null, [], true);
+        if (Geografia.Estado(nome) is { } estado && !Geografia.NomeIgualAoDaCapital(estado)) return new(estado.Localidade, null, [], true);
+
+        var (municipio, _) = await ResolverMunicipioAsync(nome, null, pedido.Pergunta, ct);
+        return municipio is null ? null : new(Localidade.DoMunicipio(municipio), municipio, [], true);
+    }
+
+    /// <summary>O lugar a comparar com o primeiro (nenhum se for o mesmo).</summary>
+    private static Localidade? SegundoLugar(LugarResolvido? comparar, Localidade area) =>
+        comparar?.Area is { } areaB && areaB.Chave != area.Chave ? areaB : null;
+
+    /// <summary>A cidade que a IA pôs na pergunta é o próprio lugar a comparar.</summary>
+    private static bool MesmoLugar(string? municipioDaIa, LugarResolvido comparar) =>
+        municipioDaIa is not null && comparar.Area is { } area
+        && TextoBusca.Normalizar(area.Nome).StartsWith(TextoBusca.Normalizar(municipioDaIa), StringComparison.Ordinal);
+
+    private static LugarComparadoDto Comparado(AnaliseCarreiraResponse r) =>
+        new(r.Local, r.DadosSuficientes && r.Veredito is not null, r.Veredito, r.Indicadores, r.Series);
+
+    private static LugarComparadoDto Comparado(AnaliseSetorResponse r) =>
+        new(r.Local, r.DadosSuficientes && r.Veredito is not null, r.Veredito, r.Indicadores, r.Series);
+
+    private static LugarComparadoDto SemDadosNoLugar(Localidade area) => new(area.ParaDto(), false, null, [], []);
+
+    private async Task<ResultadoServico<ChatResponse>> CompararAsync(string pergunta, string assunto, EntendimentoDto entendimento,
+        LugarComparadoDto a, LugarComparadoDto b, IEnumerable<FonteDto> fontes, IEnumerable<string> avisos, CancellationToken ct)
+    {
+        var conclusao = (a.Veredito, b.Veredito) switch
+        {
+            ({ } va, { } vb) => ConclusaoComparacao.Decidir(a.Local.Nome, va.Pontos, b.Local.Nome, vb.Pontos),
+            ({ }, null) => new ConclusaoComparacao.Resultado($"Só há dados suficientes para {a.Local.Nome}", a.Local.Nome, b.Local.Nome),
+            (null, { }) => new ConclusaoComparacao.Resultado($"Só há dados suficientes para {b.Local.Nome}", b.Local.Nome, a.Local.Nome),
+            _ => null,
+        };
+        if (conclusao is null)
+            return Ok(SemDados($"Não há dados suficientes sobre {assunto.ToLowerInvariant()} em {a.Local.Nome} nem em {b.Local.Nome}.",
+                "Sem dados nos dois lugares.", entendimento));
+
+        var texto = await redator.RedigirComparacaoAsync(pergunta, assunto, a, b, conclusao, _maxTokensResposta, ct);
+        return Ok(new ChatResponse(
+            texto.Texto, true, entendimento, null, [], fontes.DistinctBy(f => f.Nome).ToList(),
+            [.. avisos.Distinct(), AvisoEducativo], null, texto.GeradoPorIa, texto.GeradoPorIa ? modelo?.Nome : null,
+            null, [a, b]));
+    }
 
     /// <summary>
     /// "Piauí" no campo da cidade é o estado. Para São Paulo e Rio de Janeiro (nomes de capitais)

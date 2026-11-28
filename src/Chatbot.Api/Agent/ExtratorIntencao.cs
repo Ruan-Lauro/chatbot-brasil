@@ -22,7 +22,8 @@ public sealed record IntencaoExtraida(
     string? Setor = null,
     string? Cnpj = null,
     int? Desde = null,
-    int? Ate = null);
+    int? Ate = null,
+    string? CompararCom = null);
 
 /// <summary>
 /// Passo 1 do agente: a IA transforma a pergunta livre em JSON (saída estruturada).
@@ -46,7 +47,8 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
             "regiao": { "anyOf": [
               { "type": "string", "enum": ["norte", "nordeste", "sudeste", "sul", "centro_oeste"] },
               { "type": "null" } ] },
-            "anos": { "type": ["integer", "null"] }
+            "anos": { "type": ["integer", "null"] },
+            "comparar_com": { "type": ["string", "null"] }
           },
           "required": ["intencao", "ocupacoes", "setor", "municipio", "uf", "regiao", "anos"]
         }
@@ -123,7 +125,7 @@ public sealed partial class ExtratorIntencao(IModeloLinguagem modelo)
         var periodo = Models.Periodo.NaPergunta(pergunta);
 
         return new IntencaoExtraida(tipo, ocupacoes, Texto(raiz, "municipio"), uf, Math.Clamp(anos ?? AnosPadrao, 2, 15), regiao,
-            Texto(raiz, "setor"), cnpj, periodo?.Desde, periodo?.Ate);
+            Texto(raiz, "setor"), cnpj, periodo?.Desde, periodo?.Ate, Texto(raiz, "comparar_com"));
     }
 
     private static string? Texto(JsonElement raiz, string campo) =>

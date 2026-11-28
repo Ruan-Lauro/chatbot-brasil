@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import type { RespostaChat, Serie } from "../tipos";
-import { formatarValor } from "../formatar";
+import { formatarIndicador } from "../formatar";
 
 // A biblioteca de gráficos é a maior parte do JavaScript: só é baixada quando aparece o primeiro gráfico.
 const GraficoSerie = lazy(() => import("./GraficoSerie").then((m) => ({ default: m.GraficoSerie })));
@@ -74,7 +74,7 @@ export function CartaoAnalise({ resposta }: { resposta: RespostaChat }) {
               {numeros.map((i) => (
                 <tr key={i.codigo} className="border-t border-stone-100 dark:border-stone-800">
                   <td className="py-1.5 pr-3 align-top">{i.nome}</td>
-                  <td className="py-1.5 text-right whitespace-nowrap tabular-nums">{formatarValor(i.valor!, i.unidade)}</td>
+                  <td className="py-1.5 text-right whitespace-nowrap tabular-nums">{formatarIndicador({ codigo: i.codigo, valor: i.valor!, unidade: i.unidade })}</td>
                 </tr>
               ))}
             </tbody>

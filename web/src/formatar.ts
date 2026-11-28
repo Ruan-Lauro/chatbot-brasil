@@ -11,12 +11,18 @@ export function formatarValor(valor: number, unidade: string): string {
     case "%":
       return `${numero.format(valor)}%`;
     case "vínculos":
-      return `${inteiro.format(valor)} empregos`;
+      return `${inteiro.format(valor)} ${Math.abs(valor) === 1 ? "emprego" : "empregos"}`;
     case "índice":
-      return `${numero.format(valor)} (média = 100)`;
+      return numero.format(valor); // o nome do indicador já diz a base ("média = 100" ou "Brasil = 1")
     default:
       return `${numero.format(valor)} ${unidade}`;
   }
+}
+
+/** Valor de um indicador: o saldo dos últimos 12 meses leva sinal ("+30 empregos"). */
+export function formatarIndicador(i: { codigo: string; valor: number; unidade: string }): string {
+  const texto = formatarValor(i.valor, i.unidade);
+  return i.codigo === "saldo_12_meses" && i.valor > 0 ? `+${texto}` : texto;
 }
 
 /** Eixo dos gráficos: curto, sem centavos. */

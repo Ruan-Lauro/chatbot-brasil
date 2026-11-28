@@ -45,3 +45,17 @@ public sealed record ContextoConversa
         return assunto is null ? "" : $"Conversa até aqui: a pessoa estava perguntando sobre {assunto}{lugar}.";
     }
 }
+
+/// <summary>Um lugar escolhido na tela (botões), com o código IBGE: usado para comparar dois lugares.</summary>
+public sealed record LugarConversa
+{
+    [StringLength(100)]
+    public string? Local { get; init; }
+
+    [Required]
+    [RegularExpression("^(municipio|estado|regiao|brasil)$", ErrorMessage = "Nível do lugar inválido.")]
+    public string NivelLocal { get; init; } = "brasil";
+
+    [RegularExpression(@"^\d{0,7}$", ErrorMessage = "Código do lugar inválido.")]
+    public string? CodigoLocal { get; init; }
+}

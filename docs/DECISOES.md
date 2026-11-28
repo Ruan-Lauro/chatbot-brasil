@@ -698,3 +698,29 @@ chave e teto, e importar INEP e CAGED no banco de produção.
 
 **Testes:** 619 na API e 36 na tela.
 
+## 24. Comparação entre lugares e empresas de grande porte (28/11/2026)
+
+Casos reais na tela nova:
+- "Compare o mercado de Picos e Teresina… nessa área" (conversa sobre o negócio de software)
+  analisou só Picos e trocou o assunto para a profissão analista de TI: a IA devolveu
+  "desenvolvedor", que não estava na pergunta.
+- O CNPJ da Magazine Luiza deu "Cuidado" pelo varejo em Franca, onde fica a sede: lá, boa parte
+  dos empregos do setor é da própria empresa, e a queda de 7,9% ao ano reflete mais ela que o mercado.
+
+**Decisões:**
+- Com conversa em andamento, a profissão ou o negócio da IA só valem se estiverem escritos na
+  pergunta nova; senão continua o assunto da conversa (`ManterAssuntoDaConversa`).
+- **Comparação entre dois lugares**: o segundo lugar vem dos botões (com código) ou da pergunta
+  (`comparar_com` na extração, conferido no texto). O mesmo assunto é analisado nos dois lugares e a
+  conclusão é do código (`ConclusaoComparacao`, pelos pontos do veredito: 2+ pontos de diferença
+  "parece melhor", 1 "um pouco à frente", 0 "parecidos"). A IA começa pela conclusão; se não
+  começar, ou se não citar dois números dos motivos, vale o texto padrão. A tela mostra os dois
+  lugares lado a lado (`CartaoComparacao`), e "Comparar com o Brasil" virou uma comparação de verdade.
+- **Empresa de grande porte** (porte "DEMAIS" na Receita): a análise do CNPJ inclui o setor no
+  Brasil inteiro, vira uma comparação cidade × Brasil e ganha um aviso de que a cidade da sede
+  pode refletir a própria empresa.
+- Pequenas correções: confiança "média" com acento no texto padrão; na tela, saldo com sinal
+  ("+30 empregos"), "1 emprego" no singular e índices sem o "(média = 100)" repetido.
+
+**Testes:** 633 na API e 40 na tela.
+

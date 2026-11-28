@@ -4,7 +4,7 @@
 // a mandar para a API. Os componentes só desenham.
 
 import { BRASIL, ESTADOS, REGIOES, lugarDoEntendimento, noLugar, type Lugar } from "../geografia";
-import type { ContextoConversa, Entendimento, RespostaChat } from "../tipos";
+import type { ContextoConversa, Entendimento, LugarConversa, RespostaChat } from "../tipos";
 
 export type Assunto =
   | { tipo: "carreira"; cbo: string; nome: string; titulo: string }
@@ -27,6 +27,8 @@ export type Acao =
   | { tipo: "tema"; tema: Tema }
   | { tipo: "pergunta"; pergunta: string }
   | { tipo: "outroLugar" }
+  | { tipo: "comparar" }
+  | { tipo: "compararBrasil" }
   | { tipo: "outroAssunto"; alvo: "carreira" | "negocio" };
 
 export interface Opcao {
@@ -47,6 +49,8 @@ export interface MensagemBot {
 export interface Pedido {
   pergunta: string;
   contexto: ContextoConversa | null;
+  /** Segundo lugar, quando a pergunta compara dois lugares. */
+  compararCom?: LugarConversa;
 }
 
 export interface EstadoFluxo {
@@ -56,6 +60,8 @@ export interface EstadoFluxo {
   /** O assunto da última resposta, mandado junto com a próxima pergunta. */
   contexto: ContextoConversa | null;
   ultimaPergunta: string | null;
+  /** O próximo lugar escolhido é o segundo lugar de uma comparação. */
+  comparando: boolean;
 }
 
 export interface Passo {
@@ -64,7 +70,7 @@ export interface Passo {
   pedido?: Pedido;
 }
 
-export const estadoInicial: EstadoFluxo = { assunto: null, lugar: null, contexto: null, ultimaPergunta: null };
+export const estadoInicial: EstadoFluxo = { assunto: null, lugar: null, contexto: null, ultimaPergunta: null, comparando: false };
 
 // ---- Sugestões prontas (códigos conferidos no catálogo CBO e CNAE) ----
 
@@ -139,6 +145,13 @@ const perguntaNegocio = (lugar: Lugar | null): MensagemBot => ({
   interacao: { tipo: "busca", fonte: "setores", dica: "Ex.: lanchonete, oficina mecânica, livraria", sugestoes: sugestoesNegocio() },
 });
 
+const LUGARES: Opcao[] = [
+  { rotulo: "Brasil inteiro", acao: { tipo: "tipoLugar", nivel: "brasil" } },
+  { rotulo: "Um estado", acao: { tipo: "tipoLugar", nivel: "estado" } },
+  { rotulo: "Uma região", acao: { tipo: "tipoLugar", nivel: "regiao" } },
+  { rotulo: "Uma cidade", acao: { tipo: "tipoLugar", nivel: "municipio" } },
+];
+
 const perguntaOnde = (assunto: Assunto): MensagemBot =>
   opcoes(`Onde você quer avaliar ${assunto.tipo === "carreira" ? assunto.titulo : assunto.titulo.replace(/^um[a]? /, "")}?`, [
     { rotulo: "Brasil inteiro", acao: { tipo: "tipoLugar", nivel: "brasil" } },
@@ -174,6 +187,43 @@ const EXPLICACAO =
   "• Últimos 12 meses: contratações menos demissões no CAGED, o retrato mais recente.\n" +
   "• Concentração: se o lugar tem mais (ou menos) empregos na área que a média do Brasil.\n" +
   "• Confiança baixa: o lugar tem poucos empregos na área, então os números oscilam muito.";
+
+// ---- Comparação entre dois lugares ----
+
+/** "o Brasil", "o estado de Minas Gerais", "a região Sul", "Teresina (PI)". */
+function comoSegundoLugar(lugar: Lugar): string {
+  switch (lugar.nivel) {
+    case "brasil":
+      return "o Brasil";
+    case "estado":
+      return `o estado de ${lugar.nome}`;
+    case "regiao":
+      return `a região ${lugar.nome}`;
+    default:
+      return lugar.nome;
+  }
+}
+
+/** O assunto e o lugar da conversa, para escrever "Compare Advogados na região Nordeste…". */
+function assuntoNoLugar(c: ContextoConversa): string {
+  const lugar = lugarDoContexto(c);
+  const assunto = c.intencao === "carreira" ? c.ocupacao : c.setor;
+  return `${assunto ?? "esse mercado"}${lugar ? ` ${noLugar(lugar)}` : ""}`;
+}
+
+function pedirComparacao(estado: EstadoFluxo, segundo: Lugar): Passo {
+  const contexto = estado.contexto;
+  if (!contexto) return { estado: { ...estado, comparando: false }, mensagens: [boasVindas()] };
+  return {
+    estado: { ...estado, comparando: false, ultimaPergunta: null },
+    mensagens: [],
+    pedido: {
+      pergunta: `Compare ${assuntoNoLugar(contexto)} com ${comoSegundoLugar(segundo)}`,
+      contexto,
+      compararCom: { local: segundo.nome, nivelLocal: segundo.nivel, codigoLocal: segundo.codigo },
+    },
+  };
+}
 
 // ---- Perguntas montadas ----
 
@@ -287,6 +337,7 @@ export function avancar(estado: EstadoFluxo, acao: Acao): Passo {
         mensagens: [{ texto: "Qual cidade? Escreva o nome:", interacao: { tipo: "busca", fonte: "municipios", dica: "Ex.: Juiz de Fora, Picos", sugestoes: [] } }],
       };
     case "lugar": {
+      if (estado.comparando) return pedirComparacao(estado, acao.lugar);
       const novo = { ...estado, lugar: acao.lugar };
       return novo.assunto
         ? { estado: novo, mensagens: [perguntaTema(novo.assunto, acao.lugar)] }
@@ -302,6 +353,14 @@ export function avancar(estado: EstadoFluxo, acao: Acao): Passo {
       if (!assunto) return { estado, mensagens: [boasVindas()] };
       return { estado: { ...estado, assunto, lugar: null }, mensagens: [perguntaOnde(assunto)] };
     }
+    case "comparar":
+      if (!estado.contexto) return { estado, mensagens: [boasVindas()] };
+      return {
+        estado: { ...estado, comparando: true },
+        mensagens: [opcoes(`Comparar ${assuntoNoLugar(estado.contexto)} com qual lugar?`, LUGARES)],
+      };
+    case "compararBrasil":
+      return pedirComparacao(estado, BRASIL);
     case "outroAssunto": {
       const lugar = lugarDoContexto(estado.contexto) ?? estado.lugar;
       const novo = { ...estado, assunto: null, lugar };
@@ -313,13 +372,14 @@ export function avancar(estado: EstadoFluxo, acao: Acao): Passo {
 /** Depois de cada resposta da API: guarda o contexto e sugere os próximos passos. */
 export function depoisDaResposta(estado: EstadoFluxo, r: RespostaChat): Passo {
   const contexto = contextoDoEntendimento(r.entendimento) ?? estado.contexto;
-  const novo: EstadoFluxo = { ...estado, assunto: null, lugar: null, contexto };
+  const novo: EstadoFluxo = { ...estado, assunto: null, lugar: null, contexto, comparando: false };
 
   if (r.dadosSuficientes && contexto) {
     const lugar = lugarDoContexto(contexto);
     const onde = lugar ? ` ${noLugar(lugar)}` : " aqui";
     const lista: Opcao[] = [];
-    if (lugar && lugar.nivel !== "brasil") lista.push({ rotulo: "Comparar com o Brasil", acao: { tipo: "pergunta", pergunta: "E no Brasil todo?" } });
+    if (lugar && lugar.nivel !== "brasil") lista.push({ rotulo: "Comparar com o Brasil", acao: { tipo: "compararBrasil" } });
+    lista.push({ rotulo: "Comparar com outro lugar", acao: { tipo: "comparar" } });
     lista.push({ rotulo: "Ver em outro lugar", acao: { tipo: "outroLugar" } });
     if (contexto.intencao === "carreira") {
       lista.push({ rotulo: `Outra profissão${onde}`, acao: { tipo: "outroAssunto", alvo: "carreira" } });

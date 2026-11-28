@@ -100,4 +100,30 @@ public class AnaliseEmpresaServiceTests
         Assert.DoesNotContain("qsa", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("telefone", json, StringComparison.OrdinalIgnoreCase);
     }
+
+    // Caso real: Magazine Luiza (sede em Franca, porte "DEMAIS"). Os empregos do varejo em Franca
+    // são em boa parte da própria empresa, e a queda de 7,9% ao ano refletia mais ela que o mercado.
+    [Fact]
+    public async Task Empresa_de_grande_porte_tambem_analisa_o_setor_no_Brasil_e_avisa()
+    {
+        Responde(Padaria() with { Porte = "DEMAIS" });
+
+        var resposta = (await Criar().ObterAsync("11222333000181")).Valor!;
+
+        Assert.NotNull(resposta.MercadoBrasil);
+        await _setor.Received(1).ObterAsync("47211",
+            Arg.Is<AnaliseQuery>(q => q.Municipio == null && q.Uf == null && q.Regiao == null), Arg.Any<CancellationToken>());
+        Assert.Contains(resposta.Avisos, a => a.Contains("grande porte") && a.Contains("própria empresa"));
+    }
+
+    [Fact]
+    public async Task Micro_e_pequena_empresa_ficam_so_na_cidade()
+    {
+        Responde(Padaria());
+
+        var resposta = (await Criar().ObterAsync("11222333000181")).Valor!;
+
+        Assert.Null(resposta.MercadoBrasil);
+        Assert.DoesNotContain(resposta.Avisos, a => a.Contains("grande porte"));
+    }
 }

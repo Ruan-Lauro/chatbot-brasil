@@ -277,6 +277,24 @@ public class AgenteChatTests
     }
 
     [Fact]
+    public async Task CNPJ_de_empresa_grande_compara_o_setor_na_cidade_com_o_Brasil()
+    {
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":null,"uf":null,"regiao":null,"anos":null}""");
+        IaRedige("Juiz de Fora (MG) e Brasil estão parecidos. Empregos crescendo 1,6% ao ano em Juiz de Fora (MG), e 291 habitantes por emprego.");
+        var empresa = new EmpresaDto("11.222.333/0001-81", "GRANDE VAREJO SA", null, "ATIVA", "4721102",
+            "Padaria e confeitaria", "JUIZ DE FORA", "MG", "DEMAIS", new DateOnly(1990, 1, 1));
+        var brasil = AnaliseSetor() with { Local = new LocalDto("brasil", "", "Brasil") };
+        _empresa.ObterAsync("11222333000181", Arg.Any<CancellationToken>()).Returns(ResultadoServico<AnaliseEmpresaResponse>.Ok(
+            new AnaliseEmpresaResponse(empresa, AnaliseSetor(), [AnaliseEmpresaService.AvisoEmpresa], brasil)));
+
+        var resposta = await Perguntar("Como está o mercado do CNPJ 11.222.333/0001-81?");
+
+        Assert.Equal(["Juiz de Fora (MG)", "Brasil"], resposta.Comparacao!.Select(c => c.Local.Nome));
+        Assert.Equal("47211", resposta.Entendimento!.CnaeClasse);
+        Assert.Contains(resposta.Avisos, a => a.Contains("LGPD"));
+    }
+
+    [Fact]
     public async Task CNPJ_que_a_Receita_nao_conhece_responde_sem_dados()
     {
         IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":null,"uf":null,"regiao":null,"anos":null}""");
@@ -721,5 +739,114 @@ public class AgenteChatTests
         var resposta = await Perguntar();
 
         Assert.Equal("3136702", resposta.Entendimento!.CodigoLocal);
+    }
+
+    // ---- Assunto da conversa e comparação entre lugares ----
+
+    private static readonly Municipio Picos = new("2208007", "Picos", "PI");
+    private static readonly Setor Software = new("62015", "Desenvolvimento de programas de computador sob encomenda", "J");
+
+    private static ContextoConversa ContextoSoftwarePicos => new()
+    {
+        Intencao = "negocio", Setor = Software.Nome, CnaeClasse = "62015",
+        Local = "Picos (PI)", NivelLocal = "municipio", CodigoLocal = "2208007",
+    };
+
+    private static AnaliseSetorResponse SetorEm(Municipio m, string nivel, int pontos, string motivo) => AnaliseSetor() with
+    {
+        Setor = new SetorDto("62015", Software.Nome, "J"),
+        Local = new LocalDto("municipio", m.CodigoIbge, m.NomeCompleto),
+        Veredito = new VereditoDto(nivel, nivel == "verde" ? "Boa aposta" : "Depende", pontos, "media", [motivo]),
+    };
+
+    private void SoftwareEmPicosETeresina(int pontosPicos = 1, int pontosTeresina = 3)
+    {
+        _repositorio.ObterSetorAsync("62015", Arg.Any<CancellationToken>()).Returns(Software);
+        _repositorio.ObterMunicipioAsync("2208007", Arg.Any<CancellationToken>()).Returns(Picos);
+        _repositorio.ObterMunicipioAsync("2211001", Arg.Any<CancellationToken>()).Returns(Teresina);
+        _repositorio.BuscarMunicipiosAsync("Picos", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([Picos]);
+        _repositorio.BuscarMunicipiosAsync("Teresina", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([Teresina]);
+        _setor.ObterAsync("62015", Arg.Is<AnaliseQuery>(q => q.Municipio == "2208007"), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(SetorEm(Picos, "amarelo", pontosPicos, "Empregos crescendo 12,8% ao ano em PI.")));
+        _setor.ObterAsync("62015", Arg.Is<AnaliseQuery>(q => q.Municipio == "2211001"), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseSetorResponse>.Ok(SetorEm(Teresina, pontosTeresina >= 2 ? "verde" : "amarelo", pontosTeresina, "Empregos crescendo 11,7% ao ano em Teresina (PI).")));
+    }
+
+    [Fact]
+    public async Task Profissao_que_a_IA_inventou_fora_da_pergunta_nao_troca_o_assunto_da_conversa()
+    {
+        // Caso real: na conversa sobre o negócio de software em Picos, "compare … nessa área" virou
+        // a profissão analista de TI (CBO 2124), que não estava na pergunta.
+        SoftwareEmPicosETeresina();
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["desenvolvedor"],"setor":null,"municipio":"Picos","uf":"PI","regiao":null,"anos":null}""");
+        IaRedige("Teresina parece melhor que Picos. Empregos crescendo 11,7% ao ano em Teresina, contra 12,8% no PI.");
+
+        await Continuar("Como está o mercado em Picos nessa área?", ContextoSoftwarePicos);
+
+        await _setor.Received(1).ObterAsync("62015", Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>());
+        await _analise.DidNotReceive().ObterAsync(Arg.Any<string>(), Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Compara_dois_lugares_citados_na_pergunta_com_o_assunto_da_conversa()
+    {
+        SoftwareEmPicosETeresina(pontosPicos: 1, pontosTeresina: 3);
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":"Picos","uf":"PI","regiao":null,"comparar_com":"Teresina","anos":null}""");
+        IaRedige("Teresina parece melhor que Picos. Empregos crescendo 11,7% ao ano em Teresina, contra 12,8% no PI.");
+
+        var resposta = await Continuar("Compare o mercado de Picos e Teresina e qual está valendo mais a pena nessa área", ContextoSoftwarePicos);
+
+        Assert.True(resposta.DadosSuficientes);
+        Assert.Equal(["Picos (PI)", "Teresina (PI)"], resposta.Comparacao!.Select(c => c.Local.Nome));
+        Assert.Equal([1, 3], resposta.Comparacao!.Select(c => c.Veredito!.Pontos));
+        Assert.StartsWith("Teresina parece melhor que Picos", resposta.Resposta);
+        Assert.Equal("62015", resposta.Entendimento!.CnaeClasse);
+    }
+
+    [Fact]
+    public async Task Comparacao_pelos_botoes_usa_o_lugar_da_conversa_e_o_lugar_escolhido()
+    {
+        SoftwareEmPicosETeresina();
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":"Teresina","uf":"PI","regiao":null,"anos":null}""");
+        IaRedige("Teresina parece melhor que Picos. Empregos crescendo 11,7% ao ano em Teresina, contra 12,8% no PI.");
+
+        var resultado = await Criar().ResponderAsync(new ChatRequest
+        {
+            Pergunta = "Compare Picos (PI) com Teresina (PI)",
+            Contexto = ContextoSoftwarePicos,
+            CompararCom = new LugarConversa { Local = "Teresina (PI)", NivelLocal = "municipio", CodigoLocal = "2211001" },
+        });
+
+        Assert.Equal(["Picos (PI)", "Teresina (PI)"], resultado.Valor!.Comparacao!.Select(c => c.Local.Nome));
+    }
+
+    [Fact]
+    public async Task Conclusao_da_comparacao_e_do_codigo_e_a_IA_que_contradiz_e_descartada()
+    {
+        SoftwareEmPicosETeresina(pontosPicos: 1, pontosTeresina: 3);
+        IaExtrai("""{"intencao":"negocio","ocupacoes":[],"setor":null,"municipio":"Picos","uf":"PI","regiao":null,"comparar_com":"Teresina","anos":null}""");
+        IaRedige("Picos parece melhor. Empregos crescendo 12,8% ao ano no PI, contra 11,7% em Teresina.");
+
+        var resposta = await Continuar("Compare Picos e Teresina", ContextoSoftwarePicos);
+
+        Assert.False(resposta.TextoGeradoPorIa);
+        Assert.StartsWith("Teresina (PI) parece melhor que Picos (PI)", resposta.Resposta);
+    }
+
+    [Fact]
+    public async Task Comparacao_de_profissao_entre_cidade_e_Brasil()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+        IaRedige("Juiz de Fora (MG) e Brasil estão parecidos. Empregos crescendo 4,9% ao ano em Juiz de Fora.");
+        _analise.ObterAsync("3222", Arg.Is<AnaliseQuery>(q => q.Municipio == null), Arg.Any<CancellationToken>())
+            .Returns(ResultadoServico<AnaliseCarreiraResponse>.Ok(Analise() with { Local = new LocalDto("brasil", "", "Brasil") }));
+
+        var resultado = await Criar().ResponderAsync(new ChatRequest
+        {
+            Pergunta = "Compare técnico de enfermagem em Juiz de Fora com o Brasil",
+            CompararCom = new LugarConversa { Local = "Brasil", NivelLocal = "brasil", CodigoLocal = "" },
+        });
+
+        Assert.Equal(["Juiz de Fora (MG)", "Brasil"], resultado.Valor!.Comparacao!.Select(c => c.Local.Nome));
     }
 }

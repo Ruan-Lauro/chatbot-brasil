@@ -154,15 +154,35 @@ describe("depois da resposta", () => {
     const passo = depoisDaResposta(estadoInicial, advogadoNordeste);
     expect(passo.estado.contexto?.cboFamilia).toBe("2410");
     expect(rotulos(opcoesDe(passo))).toEqual([
-      "Comparar com o Brasil", "Ver em outro lugar", "Outra profissão na região Nordeste",
+      "Comparar com o Brasil", "Comparar com outro lugar", "Ver em outro lugar", "Outra profissão na região Nordeste",
       "Abrir um negócio na região Nordeste", "Entender os números", "Menu inicial",
     ]);
   });
 
-  it("comparar com o Brasil é uma continuação com o contexto", () => {
+  it("comparar com o Brasil manda o Brasil como segundo lugar", () => {
     const depois = depoisDaResposta(estadoInicial, advogadoNordeste);
     const comparar = opcoesDe(depois).find((o) => o.rotulo === "Comparar com o Brasil")!;
-    expect(avancar(depois.estado, comparar.acao).pedido).toEqual({ pergunta: "E no Brasil todo?", contexto: depois.estado.contexto });
+    expect(avancar(depois.estado, comparar.acao).pedido).toEqual({
+      pergunta: "Compare Advogados na região Nordeste com o Brasil",
+      contexto: depois.estado.contexto,
+      compararCom: { local: "Brasil", nivelLocal: "brasil", codigoLocal: "" },
+    });
+  });
+
+  it("comparar com outro lugar pergunta onde e manda os dois lugares", () => {
+    const depois = depoisDaResposta(estadoInicial, advogadoNordeste);
+    const comparar = avancar(depois.estado, opcoesDe(depois).find((o) => o.rotulo === "Comparar com outro lugar")!.acao);
+    expect(comparar.mensagens[0].texto).toContain("Comparar Advogados na região Nordeste com qual lugar?");
+    expect(rotulos(opcoesDe(comparar))).toContain("Uma cidade");
+
+    const teresina: Lugar = { nivel: "municipio", codigo: "2211001", nome: "Teresina (PI)" };
+    const passo = avancar(comparar.estado, { tipo: "lugar", lugar: teresina });
+    expect(passo.pedido).toEqual({
+      pergunta: "Compare Advogados na região Nordeste com Teresina (PI)",
+      contexto: depois.estado.contexto,
+      compararCom: { local: "Teresina (PI)", nivelLocal: "municipio", codigoLocal: "2211001" },
+    });
+    expect(passo.estado.comparando).toBe(false);
   });
 
   it("ver em outro lugar mantém a profissão e pergunta onde", () => {
