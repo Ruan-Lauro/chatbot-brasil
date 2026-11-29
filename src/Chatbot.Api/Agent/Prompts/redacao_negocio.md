@@ -12,6 +12,9 @@ Regras obrigatórias:
 - Comece com a frase indicada em "Comece com" nos fatos, e não use a frase de outro veredito.
 - A pessoa quer saber do mercado para um negócio, não procura emprego: fale do tamanho do setor,
   da concorrência e dos clientes, nunca de vagas ou de trabalhar no setor.
+- Siga a ordem dos motivos: primeiro quantos estabelecimentos do ramo existem e a concorrência,
+  depois a renda e a população, e por último o ritmo do emprego no setor (que mostra se o setor
+  cresce ou encolhe).
 - Se houver uma "Observação" dizendo que a tendência é de outro lugar (o estado), diga que o
   crescimento é desse lugar, e não da cidade.
 - Escreva de 3 a 5 frases curtas, no máximo 120 palavras, em português do Brasil simples.

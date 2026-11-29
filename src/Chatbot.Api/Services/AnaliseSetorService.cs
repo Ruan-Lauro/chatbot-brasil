@@ -25,7 +25,8 @@ public sealed class AnaliseSetorService(
     IFonteDemografia fonteDemografia,
     IFonteRenda fonteRenda,
     IAvaliador<DadosSetor> avaliador,
-    IFonteMomento? fonteMomento = null) : IAnaliseSetorService
+    IFonteMomento? fonteMomento = null,
+    IFonteEstabelecimentos? fonteEstabelecimentos = null) : IAnaliseSetorService
 {
     public async Task<ResultadoServico<AnaliseSetorResponse>> ObterAsync(
         string cnaeClasse, AnaliseQuery query, CancellationToken ct = default)
@@ -69,6 +70,10 @@ public sealed class AnaliseSetorService(
         var momentoAcima = fonteMomento is null || acimaMomento is null ? null
             : await fonteMomento.ObterSetorAsync(setor.CnaeClasse, acimaMomento, ct);
 
+        var estabLocal = fonteEstabelecimentos is null ? null : await fonteEstabelecimentos.ObterEstabelecimentosAsync(setor.CnaeClasse, area, ct);
+        var estabBrasil = fonteEstabelecimentos is null || ehBrasil ? estabLocal
+            : await fonteEstabelecimentos.ObterEstabelecimentosAsync(setor.CnaeClasse, Localidade.Brasil, ct);
+
         var ultimoAno = local.Dados!.Vinculos.Ultimo?.Ano ?? 0; // série vazia: o avaliador responde "sem dados"
         var anos = ultimoAno > 0 ? query.AnosAte(ultimoAno) : query.Anos;
 
@@ -79,6 +84,9 @@ public sealed class AnaliseSetorService(
             local.Fonte, popLocal?.Fonte, pibLocal?.Fonte)
         {
             MomentoLocal = momentoLocal, MomentoAcima = momentoAcima,
+            EstabelecimentosLocal = estabLocal is { TemDados: true } ? estabLocal.Dados : null,
+            EstabelecimentosBrasil = estabBrasil is { TemDados: true } ? estabBrasil.Dados : null,
+            FonteEstabelecimentos = estabLocal?.Fonte,
         };
 
         var avaliacao = avaliador.Avaliar(dados);
@@ -90,6 +98,8 @@ public sealed class AnaliseSetorService(
         if (popLocal is { TemDados: true }) fontes.Add(popLocal.ParaFonte(popLocal.Dados!.Periodo));
         if (pibLocal is { TemDados: true }) fontes.Add(pibLocal.ParaFonte(pibLocal.Dados!.Ultimo!.Ano.ToString()));
         if (AnaliseCarreiraService.FonteDoMomento(avaliacao, momentoLocal, momentoAcima) is { } caged) fontes.Add(caged);
+        if (estabLocal is { TemDados: true } && estabLocal.Dados!.Unidades is { Primeiro: { } pe, Ultimo: { } ue })
+            fontes.Add(estabLocal.ParaFonte(pe.Ano == ue.Ano ? $"{ue.Ano}" : $"{pe.Ano}–{ue.Ano}"));
 
         return ResultadoServico<AnaliseSetorResponse>.Ok(new AnaliseSetorResponse(
             setor.ParaDto(),

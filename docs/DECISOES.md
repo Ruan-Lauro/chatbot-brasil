@@ -753,3 +753,29 @@ apontou cinco problemas. Conferidos nos dados:
 
 **Testes:** 658 na API e 45 na tela.
 
+## 26. Estabelecimentos do ramo: IBGE CEMPRE (29/11/2026)
+
+O retorno do uso foi que as respostas de negócio pareciam de emprego. Era a fonte: para um setor, o
+sistema só tinha empregos com carteira (RAIS/CAGED), população e PIB — nada sobre as empresas.
+
+**Decisões:**
+- **CEMPRE pela API do SIDRA, tabela 9528** (2022–2024, município, classe CNAE): unidades locais
+  (estabelecimentos), pessoal ocupado total (inclui sócios e donos) e assalariados. Sem download, no
+  mesmo cliente do SIDRA (`IFonteEstabelecimentos`), com cache de 90 dias. A categoria da classe vem
+  dos metadados da tabela ("47.61-0" → id 117467). "-" é zero; "X" (sigilo) e ".." ficam de fora.
+- Alternativas descartadas por ora: não há API oficial que conte empresas por CNAE e cidade (a base
+  completa de CNPJs da Receita exige baixar vários GB; o Mapa de Empresas só exporta pelo painel).
+- Para quem vende ao morador, a concorrência passa a ser **habitantes por estabelecimento** vs.
+  Brasil (mesmos limites de antes); habitantes por emprego vira só informação, para não contar duas
+  vezes. Sem CEMPRE, continua por emprego. Também entram, sem pontos, quantos estabelecimentos
+  existem (e quantos eram em 2022) e o tamanho médio (pessoas por estabelecimento, com os donos).
+- Nos motivos de negócio, estabelecimentos e concorrência vêm primeiro; o prompt pede a mesma ordem.
+- Ex. real (livraria/papelaria em Picos): 23 estabelecimentos (22 em 2022), 2,3 pessoas por
+  estabelecimento (Brasil 3,2), 3.749 habitantes por estabelecimento (Brasil 4.434, parecido). O
+  veredito foi de −2 para −3: antes, habitantes por emprego dava +1 ("setor pequeno"), mas o número
+  de lojas para a população é parecido com o do país.
+- Limites: MEI sem empregados pode não aparecer no CEMPRE; os dados vão até 2024. A IA local ainda
+  troca o sentido de frases (nesse exemplo, disse que a tendência era da cidade, e era do estado).
+
+**Testes:** 666 na API e 45 na tela.
+

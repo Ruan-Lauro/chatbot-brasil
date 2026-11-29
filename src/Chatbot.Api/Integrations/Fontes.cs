@@ -58,6 +58,12 @@ public interface IFonteMunicipios
     Task<ResultadoFonte<IReadOnlyList<Municipio>>> ListarMunicipiosAsync(CancellationToken ct = default);
 }
 
+/// <summary>Estabelecimentos de uma atividade (classe CNAE) num lugar: IBGE, Cadastro Central de Empresas.</summary>
+public interface IFonteEstabelecimentos
+{
+    Task<ResultadoFonte<DadosEstabelecimentos>> ObterEstabelecimentosAsync(string cnaeClasse, Localidade area, CancellationToken ct = default);
+}
+
 /// <summary>Momento atual do emprego: admissões e desligamentos dos últimos 12 meses (Novo CAGED, importado para o banco).</summary>
 public interface IFonteMomento
 {

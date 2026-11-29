@@ -53,6 +53,7 @@ indicador novos, sem mexer no resto.
 | **IBGE – Localidades** | Lista oficial dos 5.571 municípios, com o código de 7 dígitos | API, carregada uma vez no banco | 0 |
 | **Catálogo CBO** (via DataViva) | 2.694 ocupações e suas 624 famílias | API, carregado uma vez no banco | 0 |
 | **INEP – Censo da Educação Superior** | Cursos, matrículas e concluintes por curso, cidade e rede (pública/privada) | Zip anual (2019: 17 MB … 2024: 457 MB), importado com `importar-inep` | 3 |
+| **IBGE – CEMPRE** (tabela 9528) | Estabelecimentos, pessoal ocupado (com donos) e assalariados por classe CNAE e município, 2022–2024 | API `servicodados.ibge.gov.br` | 6 |
 | **BrasilAPI – CNPJ** | Situação da empresa, atividade principal (CNAE), cidade e porte (os sócios são descartados) | API `brasilapi.com.br` | 4 |
 | **Catálogo CNAE** (via DataViva) | 670 classes e 1.300 subclasses de atividade econômica | API, carregado uma vez no banco | 4 |
 | **Novo CAGED** | Admissões e desligamentos de cada mês, por ocupação (CBO) e setor (CNAE), por cidade | Arquivos `.7z` mensais do FTP do PDET (~50 MB cada), importados com `importar-caged` | 5 |
@@ -577,6 +578,9 @@ A primeira versão era uma página com um campo de pergunta; virou uma conversa:
 - **Comparação entre dois lugares** ("compare Picos e Teresina", ou os botões "Comparar com o
   Brasil" e "Comparar com outro lugar"): os dois lugares lado a lado, com a conclusão calculada
   pelo código. Ex. real: negócio de software em Picos × Teresina → os dois +1 ponto, "parecidos".
+- **Estabelecimentos do ramo** (IBGE CEMPRE, pela API do SIDRA): a análise de negócio diz quantas
+  lojas existem e a concorrência passa a ser habitantes por estabelecimento. Ex. real: livraria em
+  Picos, 23 estabelecimentos, 3.749 habitantes por estabelecimento (Brasil 4.434).
 - **Ranking de cidades** ("quais cidades do Nordeste mais contratam em TI?"): as cidades da área
   ordenadas pelas contratações com carteira dos últimos 12 meses (CAGED). Ex. real: Recife 2.769,
   Fortaleza 1.663, Salvador 1.247. Cada indicador da análise também mostra a conta que o gerou.

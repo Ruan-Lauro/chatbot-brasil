@@ -28,6 +28,11 @@ public sealed record DadosSetor(
     public ResultadoFonte<MomentoEmprego>? MomentoLocal { get; init; }
     public ResultadoFonte<MomentoEmprego>? MomentoAcima { get; init; }
 
+    /// <summary>Estabelecimentos da atividade no lugar e no Brasil (IBGE, CEMPRE).</summary>
+    public DadosEstabelecimentos? EstabelecimentosLocal { get; init; }
+    public DadosEstabelecimentos? EstabelecimentosBrasil { get; init; }
+    public string? FonteEstabelecimentos { get; init; }
+
     /// <summary>A área "de cima": o estado da cidade; o Brasil para estado e região.</summary>
     public Localidade? AreaAcima => Geografia.AreaAcima(Area);
 }
@@ -114,9 +119,13 @@ public sealed class AvaliadorSetor(RegrasSetor regras) : IAvaliador<DadosSetor>
 
         if (!d.EhBrasil)
         {
+            // Quantos estabelecimentos do ramo existem: para quem vende ao morador, a concorrência passa
+            // a ser medida por estabelecimento (e não por emprego), que é o que o empreendedor enfrenta.
+            var porEstabelecimento = AvaliarEstabelecimentos(d, motivos, indicadores, avisos);
             if (d.Setor.AtendeMoradores)
             {
-                pontos.Add(AvaliarHabitantes(d, ultimoAno, volume, motivos, indicadores));
+                var porEmprego = AvaliarHabitantes(d, ultimoAno, volume, motivos, indicadores, pontua: porEstabelecimento is null);
+                pontos.Add(porEstabelecimento ?? porEmprego);
                 pontos.Add(AvaliarRenda(d, motivos, indicadores));
                 avisos.Add("Habitantes por emprego compara o tamanho do setor com a população; negócios sem " +
                            "empregados (como o MEI) não entram na conta.");
@@ -182,7 +191,75 @@ public sealed class AvaliadorSetor(RegrasSetor regras) : IAvaliador<DadosSetor>
     }
 
     /// <summary>Habitantes para cada emprego formal do setor, comparado com o Brasil.</summary>
-    private int? AvaliarHabitantes(DadosSetor d, int ano, decimal empregos, List<string> motivos, List<Indicador> indicadores)
+    /// <summary>
+    /// Estabelecimentos do ramo (IBGE, CEMPRE): quantos existem e como mudaram, o tamanho médio
+    /// (pessoas por estabelecimento, contando os donos) e, para quem vende ao morador, habitantes por
+    /// estabelecimento comparado com o Brasil — essa última conta pontos.
+    /// </summary>
+    private int? AvaliarEstabelecimentos(DadosSetor d, List<string> motivos, List<Indicador> indicadores, List<string> avisos)
+    {
+        if (d.EstabelecimentosLocal is not { Unidades.Ultimo: { } ultimo } local) return null;
+        var fonte = d.FonteEstabelecimentos ?? "IBGE – CEMPRE";
+        var ano = ultimo.Ano;
+        var unidades = ultimo.Valor;
+        var inicio = local.Unidades.Primeiro!;
+
+        var frase = $"{Maiuscula(d.Area.Em)} há {Formatar.Numero(unidades)} estabelecimentos desse ramo em {ano}" +
+                    (inicio.Ano < ano ? $" (eram {Formatar.Numero(inicio.Valor)} em {inicio.Ano})" : "");
+        indicadores.Add(Indicador.Informativo("estabelecimentos", $"Estabelecimentos do ramo {d.Area.Em} ({ano})", unidades, "estabelecimentos", fonte));
+
+        var tamanho = PorEstabelecimento(ValorNoAno(local.PessoalOcupado, ano), unidades);
+        var tamanhoBrasil = d.EstabelecimentosBrasil is { Unidades.Ultimo: { } ub } brasilE
+            ? PorEstabelecimento(ValorNoAno(brasilE.PessoalOcupado, ub.Ano), ub.Valor) : null;
+        if (tamanho is not null)
+        {
+            frase += $", com {Formatar.Decimal1(tamanho.Value)} pessoas por estabelecimento em média, contando os donos" +
+                     (tamanhoBrasil is null ? "" : $" (no Brasil, {Formatar.Decimal1(tamanhoBrasil.Value)})");
+            indicadores.Add(Indicador.Informativo("pessoas_por_estabelecimento", $"Pessoas por estabelecimento {d.Area.Em} ({ano})",
+                tamanho, "pessoas", fonte) with
+            {
+                Calculo = $"{Formatar.Numero(ValorNoAno(local.PessoalOcupado, ano)!.Value)} pessoas ocupadas (inclui sócios e donos) ÷ " +
+                          $"{Formatar.Numero(unidades)} estabelecimentos em {ano}",
+            });
+        }
+        // Para quem quer abrir um negócio, as lojas e a concorrência vêm antes do emprego no setor.
+        motivos.Insert(0, frase + ".");
+        avisos.Add($"Estabelecimentos vêm do Cadastro Central de Empresas do IBGE ({ano}): contam unidades com CNPJ; " +
+                   "microempreendedores individuais (MEI) sem empregados podem não aparecer.");
+
+        if (d.EhBrasil || !d.Setor.AtendeMoradores) return null;
+        if (d.EstabelecimentosBrasil is not { Unidades.Ultimo: { } brasilUltimo }) return null;
+        var habitantes = ValorMaisProximo(d.PopulacaoLocal, ano);
+        var local1 = PorEmprego(habitantes, unidades);
+        var brasil = PorEmprego(ValorMaisProximo(d.PopulacaoBrasil, brasilUltimo.Ano), brasilUltimo.Valor);
+        if (local1 is null || brasil is null or 0) return null;
+
+        var relativo = local1.Value / brasil.Value;
+        var pontos = relativo >= regras.HabitantesComEspaco ? 1 : relativo <= regras.HabitantesSaturado ? -1 : 0;
+        var concorrencia = $"{Maiuscula(d.Area.Em)} há {Formatar.Numero(local1.Value)} habitantes para cada estabelecimento do ramo; " +
+                           $"no Brasil, {Formatar.Numero(brasil.Value)}" + pontos switch
+                           {
+                               1 => ": poucos estabelecimentos para o tamanho da população, o que sugere espaço para um novo negócio.",
+                               -1 => ": muitos estabelecimentos para o tamanho da população, então a concorrência tende a ser maior.",
+                               _ => ": a quantidade de estabelecimentos é parecida com a média do país.",
+                           };
+        motivos.Insert(1, concorrencia);
+        indicadores.Add(new Indicador("habitantes_por_estabelecimento", $"Habitantes para cada estabelecimento do ramo {d.Area.Em} ({ano})",
+            local1, "habitantes", StatusDado.Ok, concorrencia, $"{d.FontePopulacao}; {fonte}", pontos)
+        {
+            Calculo = $"{Formatar.Numero(habitantes!.Value)} habitantes (estimativa mais próxima de {ano}) ÷ " +
+                      $"{Formatar.Numero(unidades)} estabelecimentos em {ano}",
+        });
+        indicadores.Add(Indicador.Informativo("habitantes_por_estabelecimento_brasil",
+            "Habitantes para cada estabelecimento do ramo no Brasil", brasil, "habitantes", fonte));
+        return pontos;
+    }
+
+    private static decimal? PorEstabelecimento(decimal? pessoas, decimal unidades) =>
+        pessoas is null || unidades == 0 ? null : Math.Round(pessoas.Value / unidades, 1);
+
+    /// <param name="pontua">Falso quando a concorrência já é medida por estabelecimento: fica só como informação.</param>
+    private int? AvaliarHabitantes(DadosSetor d, int ano, decimal empregos, List<string> motivos, List<Indicador> indicadores, bool pontua = true)
     {
         const string codigo = "habitantes_por_emprego";
         var nome = $"Habitantes para cada emprego formal no setor {d.Area.Em}";
@@ -207,6 +284,12 @@ public sealed class AvaliadorSetor(RegrasSetor regras) : IAvaliador<DadosSetor>
                         -1 => ": já há muita oferta para o tamanho da população, então a concorrência tende a ser maior.",
                         _ => ": o tamanho do setor é parecido com a média do país.",
                     };
+
+        if (!pontua)
+        {
+            indicadores.Add(Indicador.Informativo(codigo, nome, local, "habitantes", fonte, frase));
+            return null;
+        }
 
         motivos.Add(frase);
         indicadores.Add(new Indicador(codigo, nome, local, "habitantes", StatusDado.Ok, frase, fonte, pontos)

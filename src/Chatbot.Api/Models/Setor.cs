@@ -64,3 +64,10 @@ public sealed record Empresa(
     /// <summary>A Receita manda a subclasse como número (111301); a CNAE tem 7 dígitos (0111301).</summary>
     public static string SubclasseCnae(long codigo) => codigo.ToString("D7");
 }
+
+/// <summary>
+/// Estabelecimentos de uma atividade num lugar, ano a ano (IBGE, Cadastro Central de Empresas):
+/// unidades locais, pessoal ocupado total (inclui sócios e donos) e pessoal assalariado.
+/// </summary>
+public sealed record DadosEstabelecimentos(SerieTemporal Unidades, SerieTemporal PessoalOcupado, SerieTemporal Assalariados);
+
