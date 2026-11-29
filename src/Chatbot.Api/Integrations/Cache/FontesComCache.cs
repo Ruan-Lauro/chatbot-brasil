@@ -93,6 +93,17 @@ public sealed class FonteRendaComCache(
         _cache.ObterAsync($"pib:{local.Chave}", _validade, () => interna.ObterPibAsync(local, ct), ct);
 }
 
+/// <summary>Decorator: cache do CEMPRE (sai uma vez por ano; mesma validade da população).</summary>
+public sealed class FonteEstabelecimentosComCache(
+    IFonteEstabelecimentos interna, ICacheDados cache, TimeProvider relogio, IOptions<CacheOptions> opcoes) : IFonteEstabelecimentos
+{
+    private readonly CacheDeFonte _cache = new(cache, relogio);
+    private readonly TimeSpan _validade = TimeSpan.FromDays(opcoes.Value.ValidadePopulacaoDias);
+
+    public Task<ResultadoFonte<DadosEstabelecimentos>> ObterEstabelecimentosAsync(string cnaeClasse, Localidade area, CancellationToken ct = default) =>
+        _cache.ObterAsync($"cempre:{cnaeClasse}:{area.Chave}", _validade, () => interna.ObterEstabelecimentosAsync(cnaeClasse, area, ct), ct);
+}
+
 /// <summary>Decorator: coloca cache na frente de qualquer <see cref="IFonteEmpresas"/>.</summary>
 public sealed class FonteEmpresasComCache(
     IFonteEmpresas interna, ICacheDados cache, TimeProvider relogio, IOptions<CacheOptions> opcoes) : IFonteEmpresas

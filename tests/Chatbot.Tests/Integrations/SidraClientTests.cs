@@ -135,4 +135,63 @@ public class SidraClientTests
         Assert.Equal(new PontoSerie(2023, 23_271_627_000m), resultado.Dados!.Ultimo);
         Assert.Equal(SidraClient.NomeFontePib, resultado.Fonte);
     }
+
+    // ---- CEMPRE (tabela 9528): estabelecimentos do setor por cidade ----
+
+    private static readonly Localidade Picos = Localidade.DoMunicipio(new Municipio("2208007", "Picos", "PI"));
+
+    private static HttpFalso Cempre() => HttpFalso.ComRotas(
+        ("9528/metadados", "sidra_cempre_metadados.json"),
+        ("N6[2208007]", "sidra_cempre_picos_47610.json"),
+        ("N1[all]", "sidra_cempre_brasil_47610.json"));
+
+    [Fact]
+    public async Task CEMPRE_acha_a_categoria_da_classe_e_pede_estabelecimentos_e_pessoal()
+    {
+        var http = Cempre();
+
+        await Criar(http).ObterEstabelecimentosAsync("47610", Picos);
+
+        Assert.Contains(http.UrlsChamadas, u => u.Contains("agregados/9528/metadados"));
+        var dados = Assert.Single(http.UrlsChamadas, u => u.Contains("variaveis/"));
+        Assert.Contains("agregados/9528/periodos/", dados);
+        Assert.Contains("variaveis/706|707|708", Uri.UnescapeDataString(dados));
+        Assert.Contains("localidades=N6[2208007]", Uri.UnescapeDataString(dados));
+        Assert.Contains("classificacao=12762[117467]", Uri.UnescapeDataString(dados));
+    }
+
+    [Fact]
+    public async Task CEMPRE_converte_unidades_locais_pessoal_ocupado_e_assalariados()
+    {
+        var r = await Criar(Cempre()).ObterEstabelecimentosAsync("47610", Picos);
+
+        Assert.Equal(StatusDado.Ok, r.Status);
+        Assert.Equal([22m, 22m, 23m], r.Dados!.Unidades.Pontos.Select(p => p.Valor));
+        Assert.Equal(new PontoSerie(2024, 54), r.Dados.PessoalOcupado.Ultimo);
+        Assert.Equal(new PontoSerie(2024, 31), r.Dados.Assalariados.Ultimo);
+        Assert.Equal("IBGE – Cadastro Central de Empresas (CEMPRE, SIDRA tabela 9528)", r.Fonte);
+    }
+
+    [Fact]
+    public async Task CEMPRE_sem_a_classe_no_catalogo_e_sem_dado()
+    {
+        var r = await Criar(Cempre()).ObterEstabelecimentosAsync("99999", Picos);
+
+        Assert.Equal(StatusDado.SemDado, r.Status);
+    }
+
+    [Fact]
+    public void CEMPRE_traco_e_zero_e_sigilo_fica_de_fora()
+    {
+        const string corpo = """
+            [{"id":"706","resultados":[{"series":[{"serie":{"2022":"-","2023":"X","2024":"5"}}]}]},
+             {"id":"707","resultados":[{"series":[{"serie":{"2022":"..","2023":"3","2024":"9"}}]}]},
+             {"id":"708","resultados":[{"series":[{"serie":{"2024":"4"}}]}]}]
+            """;
+
+        var dados = SidraClient.LerCempre(corpo);
+
+        Assert.Equal([new PontoSerie(2022, 0), new PontoSerie(2024, 5)], dados.Unidades.Pontos);
+        Assert.Equal([2023, 2024], dados.PessoalOcupado.Pontos.Select(p => p.Ano));
+    }
 }

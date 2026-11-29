@@ -351,7 +351,7 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **658 testes** na API (mais 45 da tela, com Vitest e Testing Library), que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **666 testes** na API (mais 45 da tela, com Vitest e Testing Library), que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
@@ -537,6 +537,8 @@ flowchart LR
   grande porte (CNPJ) é comparada automaticamente com o setor no Brasil.
 - **Ranking de cidades:** `PedidoDeRanking` reconhece "quais cidades…"; `IFonteMomento` ordena as
   cidades da área pelas contratações do CAGED (`ChatResponse.Ranking`), com texto montado pelo código.
+- **Estabelecimentos (CEMPRE):** `IFonteEstabelecimentos`, implementada no `SidraClient` (tabela
+  9528) com cache pelo mesmo decorator; o `AvaliadorSetor` mede a concorrência por estabelecimento.
 - **Transparência:** `Indicador.Calculo` traz a conta de cada indicador (numerador, denominador e
   anos), e a tela lista os valores ano a ano das séries.
 - **Teto de gasto:** `ModeloComTetoDeGasto` envolve o modelo de IA (mesmo padrão Decorator do

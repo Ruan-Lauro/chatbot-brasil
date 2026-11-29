@@ -173,4 +173,58 @@ public class AvaliadorSetorTests
         Assert.Equal(50, indicador.Valor);
         Assert.Contains(com.Veredito.Motivos, m => m.StartsWith("Nos últimos 12 meses"));
     }
+
+    // ---- CEMPRE: quantos estabelecimentos do ramo existem (pedido: negócio genérico demais) ----
+
+    private static DadosEstabelecimentos Estab(decimal u2022, decimal u2024, decimal pessoal2024) => new(
+        new SerieTemporal("Estabelecimentos", "unidades", [new PontoSerie(2022, u2022), new PontoSerie(2024, u2024)]),
+        new SerieTemporal("Pessoal ocupado", "pessoas", [new PontoSerie(2024, pessoal2024)]),
+        new SerieTemporal("Assalariados", "pessoas", [new PontoSerie(2024, pessoal2024 / 2)]));
+
+    private static DadosSetor ComEstabelecimentos(DadosEstabelecimentos local, DadosEstabelecimentos brasil) =>
+        Cenario() with { EstabelecimentosLocal = local, EstabelecimentosBrasil = brasil, FonteEstabelecimentos = "CEMPRE" };
+
+    [Fact]
+    public void Concorrencia_passa_a_ser_habitantes_por_estabelecimento_comparado_com_o_Brasil()
+    {
+        // Cidade: 500 mil hab. / 100 lojas = 5.000; Brasil: 200 milhões / 100 mil = 2.000 → poucas lojas: +1.
+        var a = _avaliador.Avaliar(ComEstabelecimentos(Estab(90, 100, 300), Estab(95_000, 100_000, 400_000)));
+
+        var lojas = Ind(a, "habitantes_por_estabelecimento");
+        Assert.Equal(5000, lojas.Valor);
+        Assert.Equal(1, lojas.Pontos);
+        Assert.Contains("500.000 habitantes", lojas.Calculo);
+        Assert.Null(Ind(a, "habitantes_por_emprego").Pontos); // vira só informação, para não contar duas vezes
+        Assert.Contains(a.Veredito!.Motivos, m => m.Contains("100 estabelecimentos") && m.Contains("90 em 2022"));
+        Assert.DoesNotContain(a.Veredito.Motivos, m => m.StartsWith("Em Juiz de Fora (MG) há 250 habitantes"));
+    }
+
+    [Fact]
+    public void Muitas_lojas_para_a_populacao_e_concorrencia_alta()
+    {
+        // 500 mil / 500 = 1.000 hab. por loja; Brasil 2.000 → muitas lojas: −1.
+        var a = _avaliador.Avaliar(ComEstabelecimentos(Estab(500, 500, 1000), Estab(100_000, 100_000, 400_000)));
+
+        Assert.Equal(-1, Ind(a, "habitantes_por_estabelecimento").Pontos);
+        Assert.Contains(a.Veredito!.Motivos, m => m.Contains("muitos estabelecimentos para o tamanho da população"));
+    }
+
+    [Fact]
+    public void Tamanho_medio_dos_estabelecimentos_conta_os_donos()
+    {
+        var a = _avaliador.Avaliar(ComEstabelecimentos(Estab(90, 100, 300), Estab(95_000, 100_000, 400_000)));
+
+        var tamanho = Ind(a, "pessoas_por_estabelecimento");
+        Assert.Equal(3.0m, tamanho.Valor);
+        Assert.Contains(a.Veredito!.Motivos, m => m.Contains("3,0 pessoas por estabelecimento") && m.Contains("4,0"));
+    }
+
+    [Fact]
+    public void Sem_CEMPRE_a_concorrencia_continua_por_habitantes_por_emprego()
+    {
+        var a = _avaliador.Avaliar(Cenario());
+
+        Assert.NotNull(Ind(a, "habitantes_por_emprego").Pontos);
+        Assert.DoesNotContain(a.Indicadores, i => i.Codigo == "habitantes_por_estabelecimento");
+    }
 }

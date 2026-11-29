@@ -42,6 +42,9 @@ DECISOES.md (histórico de decisões e registro de cada fase), ESTUDO.md (pesqui
 - Setor = classe CNAE de 5 dígitos (DataViva `cnae=47211&group_by=cnae`); o CNPJ traz a subclasse de 7.
   Nomes populares ("farmácia") ficam em `NomesDeNegocio`; a CNAE oficial não usa essas palavras.
 - PIB do SIDRA (tabela 5938, variável 37) vem em mil reais e vai até 2023.
+- CEMPRE do SIDRA (tabela 9528, 2022–2024, classificação 12762): estabelecimentos (706), pessoal
+  ocupado com donos (707) e assalariados (708) por classe CNAE e município. A categoria da classe vem
+  dos metadados ("47.61-0" → id). No negócio, a concorrência é habitantes por estabelecimento.
 - BrasilAPI: 404/400 = CNPJ não encontrado (SemDado); 429 = limite de pedidos. Nunca ler/exibir `qsa`.
 - Nomes populares de profissão ("desenvolvedor" → 2124, não 3171) ficam em `NomesDeProfissao`,
   consultados antes do catálogo CBO.

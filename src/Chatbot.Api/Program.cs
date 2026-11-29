@@ -71,6 +71,8 @@ builder.Services.AddScoped<IFonteInflacao>(sp => ActivatorUtilities.CreateInstan
     sp, sp.GetRequiredService<SidraClient>()));
 builder.Services.AddScoped<IFonteRenda>(sp => ActivatorUtilities.CreateInstance<FonteRendaComCache>(
     sp, sp.GetRequiredService<SidraClient>()));
+builder.Services.AddScoped<IFonteEstabelecimentos>(sp => ActivatorUtilities.CreateInstance<FonteEstabelecimentosComCache>(
+    sp, sp.GetRequiredService<SidraClient>()));
 builder.Services.AddScoped<IFonteEmpresas>(sp => ActivatorUtilities.CreateInstance<FonteEmpresasComCache>(
     sp, sp.GetRequiredService<BrasilApiClient>()));
 builder.Services.AddScoped<IFonteSetores>(sp => sp.GetRequiredService<DataVivaClient>());
