@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import type { RespostaChat, Serie } from "../tipos";
-import { formatarIndicador } from "../formatar";
+import { formatarIndicador, formatarValor } from "../formatar";
 
 // A biblioteca de gráficos é a maior parte do JavaScript: só é baixada quando aparece o primeiro gráfico.
 const GraficoSerie = lazy(() => import("./GraficoSerie").then((m) => ({ default: m.GraficoSerie })));
@@ -66,6 +66,37 @@ export function CartaoAnalise({ resposta }: { resposta: RespostaChat }) {
         </section>
       )}
 
+      {series.length > 0 && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Valores ano a ano</summary>
+          <table className="mt-2 w-full">
+            <thead>
+              <tr className="text-left text-xs text-stone-500 dark:text-stone-400">
+                <th className="pb-1 font-medium">Ano</th>
+                {series.map((s) => (
+                  <th key={s.nome} className="pb-1 text-right font-medium">{s.nome}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {series[0].pontos.map((p) => (
+                <tr key={p.ano} className="border-t border-stone-100 dark:border-stone-800">
+                  <td className="py-1">{p.ano}</td>
+                  {series.map((s) => {
+                    const ponto = s.pontos.find((x) => x.ano === p.ano);
+                    return (
+                      <td key={s.nome} className="py-1 text-right tabular-nums">
+                        {ponto ? formatarValor(ponto.valor, s.unidade) : "—"}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+
       {numeros.length > 0 && (
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer font-semibold">Todos os números</summary>
@@ -73,7 +104,10 @@ export function CartaoAnalise({ resposta }: { resposta: RespostaChat }) {
             <tbody>
               {numeros.map((i) => (
                 <tr key={i.codigo} className="border-t border-stone-100 dark:border-stone-800">
-                  <td className="py-1.5 pr-3 align-top">{i.nome}</td>
+                  <td className="py-1.5 pr-3 align-top">
+                    {i.nome}
+                    {i.calculo && <span className="block text-xs text-stone-500 dark:text-stone-400">Conta: {i.calculo}</span>}
+                  </td>
                   <td className="py-1.5 text-right whitespace-nowrap tabular-nums">{formatarIndicador({ codigo: i.codigo, valor: i.valor!, unidade: i.unidade })}</td>
                 </tr>
               ))}

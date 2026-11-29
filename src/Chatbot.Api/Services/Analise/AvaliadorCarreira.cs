@@ -213,7 +213,10 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         }
 
         motivos.Add(t.Frase);
-        indicadores.Add(new Indicador(codigo, nome, t.Valor, "%", StatusDado.Ok, t.Frase, d.FonteRais, t.Pontos));
+        indicadores.Add(new Indicador(codigo, nome, t.Valor, "%", StatusDado.Ok, t.Frase, d.FonteRais, t.Pontos)
+        {
+            Calculo = Calculos.TaxaComposta(serie, "empregos"),
+        });
         return (t.Pontos, t.Salto is not null);
     }
 
@@ -239,7 +242,11 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
             : $"Salário {Formatar.Decimal1(Math.Abs(diferenca))}% {(diferenca > 0 ? "acima" : "abaixo")} da média {d.Area.DoTipo} ({Formatar.Dinheiro(salario!.Value)}).";
 
         motivos.Add(frase);
-        indicadores.Add(new Indicador(codigo, nome, indice, "índice", StatusDado.Ok, frase, d.FonteRais, pontos));
+        indicadores.Add(new Indicador(codigo, nome, indice, "índice", StatusDado.Ok, frase, d.FonteRais, pontos)
+        {
+            Calculo = $"{Formatar.Dinheiro(salario!.Value)} (salário médio da profissão em {ano}) ÷ " +
+                      $"{Formatar.Dinheiro(media!.Value)} (salário médio de todos os empregos formais {d.Area.DoTipo}) × 100",
+        });
         return pontos;
     }
 
@@ -284,7 +291,10 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         var pontos = valorPontuado > regras.GanhoRealBom ? 1 : valorPontuado < regras.PerdaRealRuim ? -1 : 0;
         motivos.Add(frase);
-        indicadores.Add(new Indicador(codigo, nome, valor, "%", StatusDado.Ok, frase, $"{d.FonteRais}; {d.FonteIpca}", pontos));
+        indicadores.Add(new Indicador(codigo, nome, valor, "%", StatusDado.Ok, frase, $"{d.FonteRais}; {d.FonteIpca}", pontos)
+        {
+            Calculo = Calculos.TaxaComposta(real, "salário médio corrigido pelo IPCA") ,
+        });
         return (pontos, salto is not null);
     }
 
@@ -329,7 +339,11 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
                 : $"{sujeito} tem essa profissão em proporção parecida com a do Brasil.";
 
         motivos.Add(frase);
-        indicadores.Add(new Indicador(codigo, nome, valor, "índice", StatusDado.Ok, frase, d.FonteRais, pontos));
+        indicadores.Add(new Indicador(codigo, nome, valor, "índice", StatusDado.Ok, frase, d.FonteRais, pontos)
+        {
+            Calculo = Calculos.Quociente(volumeLocal, ValorNoAno(d.TotalLocal?.Vinculos, ano)!.Value,
+                ValorNoAno(d.Brasil?.Vinculos, ano)!.Value, ValorNoAno(d.TotalBrasil?.Vinculos, ano)!.Value, d.Area.DoTipo, ano),
+        });
         return pontos;
     }
 
@@ -343,7 +357,7 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
         var area = d.AreaFormacao;
         const string codigo = "formados_por_100_empregos";
-        var nome = $"Formados por ano para cada 100 empregos formais {area.Em}";
+        var nome = $"Formados por ano para cada 100 empregos formais {area.Em}" + (d.Formacao.Dados is { } ff ? $" ({ff.Ano})" : "");
         var fonte = d.Formacao.Fonte;
         if (!d.Formacao.TemDados)
         {
@@ -357,13 +371,20 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
         var serieArea = d.Area.Nivel == NivelLocalidade.Municipio ? d.Superior : d.Local;
         var empregosArea = ValorNoAnoOuUltimo(serieArea?.Vinculos, f.Ano);
         var empregosBrasil = ValorNoAnoOuUltimo(d.Brasil?.Vinculos, f.Ano);
+        // Os empregos são do mesmo ano dos formados (o último Censo); se a RAIS não tiver esse ano, o mais recente.
+        var anoEmpregosArea = AnoUsado(serieArea?.Vinculos, f.Ano);
         var pressaoBrasil = PorCem(f.ConcluintesBrasil, empregosBrasil);
         indicadores.Add(Indicador.Informativo("formados_ano_estado", $"Formados em {cursos} {area.Em} ({f.Ano})",
             f.ConcluintesArea, "pessoas", fonte));
         if (!d.EhBrasil)
         {
             indicadores.Add(Indicador.Informativo("formados_por_100_empregos_brasil",
-                $"Formados por ano para cada 100 empregos formais no Brasil ({f.Ano})", pressaoBrasil, "formados", fonte));
+                $"Formados por ano para cada 100 empregos formais no Brasil ({f.Ano})", pressaoBrasil, "formados", fonte) with
+            {
+                Calculo = empregosBrasil is null ? null
+                    : $"{Formatar.Numero(f.ConcluintesBrasil)} formados em {f.Ano} ÷ {Formatar.Numero(empregosBrasil.Value)} " +
+                      $"empregos formais em {AnoUsado(d.Brasil?.Vinculos, f.Ano)} × 100",
+            });
         }
 
         var pressao = PorCem(f.ConcluintesArea, empregosArea);
@@ -403,7 +424,11 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
             // No Brasil o número não pontua: fica nos indicadores, mas não vira motivo (a IA local
             // opinava sobre ele, ora "muita", ora "pouca" concorrência).
             if (!d.EhBrasil) motivos.Add(frase);
-            indicadores.Add(new Indicador(codigo, nome, valor, "formados", StatusDado.Ok, frase, $"{fonte}; {d.FonteRais}", pontos));
+            indicadores.Add(new Indicador(codigo, nome, valor, "formados", StatusDado.Ok, frase, $"{fonte}; {d.FonteRais}", pontos)
+            {
+                Calculo = $"{Formatar.Numero(f.ConcluintesArea)} formados em {f.Ano} ÷ {Formatar.Numero(empregosArea!.Value)} " +
+                          $"empregos formais em {anoEmpregosArea} × 100",
+            });
         }
 
         EvolucaoDosFormados(d, f, serieArea, cursos, fonte, motivos, indicadores);
@@ -510,6 +535,9 @@ public sealed class AvaliadorCarreira(RegrasCarreira regras) : IAvaliador<DadosC
 
     private static decimal? ValorNoAnoOuUltimo(SerieTemporal? serie, int ano) =>
         ValorNoAno(serie, ano) ?? serie?.Ultimo?.Valor;
+
+    private static int? AnoUsado(SerieTemporal? serie, int ano) =>
+        ValorNoAno(serie, ano) is not null ? ano : serie?.Ultimo?.Ano;
 
     private static decimal? PorCem(decimal formados, decimal? empregos) =>
         empregos is > 0 ? Math.Round(formados / empregos.Value * 100, 1) : null;

@@ -132,4 +132,34 @@ describe("chat guiado", () => {
     expect(screen.getByText("+30 empregos")).toBeInTheDocument();
     expect(screen.getByText("-1 emprego")).toBeInTheDocument();
   });
+
+  it("ranking mostra a tabela de cidades e a conta dos indicadores aparece em todos os números", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => responder({
+      ...analiseJf, veredito: null, resposta: "Nos últimos 12 meses, as cidades do Nordeste que mais contrataram…",
+      ranking: [{ municipio: "Recife (PE)", codigoIbge: "2611606", admissoes: 2100, desligamentos: 1900, saldo: 200 }],
+    })));
+    const usuario = userEvent.setup();
+    render(<App />);
+
+    await usuario.type(screen.getByRole("textbox", { name: "Sua pergunta" }), "Quais cidades do Nordeste mais contratam em TI?{Enter}");
+
+    const tabela = await screen.findByRole("table");
+    expect(within(tabela).getByText("Recife (PE)")).toBeInTheDocument();
+    expect(within(tabela).getByText("+200")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver Recife (PE)" })).toBeInTheDocument();
+  });
+
+  it("todos os números mostram a conta de cada indicador e os valores ano a ano", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => responder({
+      ...analiseJf,
+      indicadores: [{ ...analiseJf.indicadores[0], calculo: "15.361 formados em 2024 ÷ 35.884 empregos formais em 2024 × 100" }],
+    })));
+    const usuario = userEvent.setup();
+    render(<App />);
+
+    await usuario.type(screen.getByRole("textbox", { name: "Sua pergunta" }), "Vale a pena ser analista de TI no Nordeste?{Enter}");
+
+    expect(await screen.findByText("Conta: 15.361 formados em 2024 ÷ 35.884 empregos formais em 2024 × 100")).toBeInTheDocument();
+    expect(screen.getByText("Valores ano a ano")).toBeInTheDocument();
+  });
 });

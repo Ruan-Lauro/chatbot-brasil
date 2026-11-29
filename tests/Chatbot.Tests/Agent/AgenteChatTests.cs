@@ -2,6 +2,7 @@ using Chatbot.Api.Agent;
 using Chatbot.Api.Data;
 using Chatbot.Api.DTOs.Requests;
 using Chatbot.Api.DTOs.Responses;
+using Chatbot.Api.Integrations;
 using Chatbot.Api.Models;
 using Chatbot.Api.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -59,9 +60,11 @@ public class AgenteChatTests
         ["A RAIS conta só empregos formais."],
         comDados ? null : new SugestaoDto("Sem vínculos formais.", ["Perfil da cidade"], "Como está o emprego de [ocupação] em [cidade]?"));
 
+    private readonly IFonteMomento _momento = Substitute.For<IFonteMomento>();
+
     private AgenteChat Criar() => new(
         new ExtratorIntencao(_modelo), new RedatorResposta(_modelo), _repositorio, _analise, NullLogger<AgenteChat>.Instance,
-        analiseSetor: _setor, analiseEmpresa: _empresa);
+        analiseSetor: _setor, analiseEmpresa: _empresa, momento: _momento);
 
     private async Task<ChatResponse> Perguntar(string pergunta = "Vale a pena ser técnico de enfermagem em Juiz de Fora?")
     {
@@ -877,5 +880,43 @@ public class AgenteChatTests
         await Perguntar("Vale a pena ser técnico de enfermagem em Brasília?");
 
         await _analise.Received(1).ObterAsync("3222", Arg.Is<AnaliseQuery>(q => q.Municipio == "5300108"), Arg.Any<CancellationToken>());
+    }
+
+    // Caso real (revisão externa): "Quais cidades do Nordeste oferecem mais oportunidades… em TI?"
+    // foi respondida com o Nordeste inteiro, sem dizer que a pergunta era sobre cidades.
+    [Fact]
+    public async Task Pergunta_sobre_quais_cidades_devolve_o_ranking_de_contratacoes()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["analista de TI"],"municipio":null,"uf":null,"regiao":"nordeste","anos":null}""");
+        var ti = new Ocupacao("2124", "Analistas de tecnologia da informação");
+        _repositorio.ObterOcupacaoAsync("2124", Arg.Any<CancellationToken>()).Returns(ti);
+        _momento.RankingCidadesOcupacaoAsync("2124", Arg.Is<Localidade>(l => l.Codigo == "2"), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<RankingCidades>.Sucesso(new RankingCidades("out/2025 a set/2026",
+                [new CidadeNoRanking("2611606", "Recife (PE)", 2100, 1900), new CidadeNoRanking("2304400", "Fortaleza (CE)", 1800, 1850)]),
+                "Novo CAGED (Ministério do Trabalho)", DateTimeOffset.UnixEpoch));
+
+        var resposta = await Perguntar("Quais cidades do Nordeste oferecem mais oportunidades de emprego formal na área de TI?");
+
+        Assert.True(resposta.DadosSuficientes);
+        Assert.Equal(["Recife (PE)", "Fortaleza (CE)"], resposta.Ranking!.Select(c => c.Municipio));
+        Assert.Equal(-50, resposta.Ranking![1].Saldo);
+        Assert.StartsWith("Nos últimos 12 meses (out/2025 a set/2026), as cidades do Nordeste que mais contrataram", resposta.Resposta);
+        Assert.Contains("Recife (PE), com 2.100 contratações", resposta.Resposta);
+        Assert.Equal("2124", resposta.Entendimento!.CboFamilia);
+        Assert.Contains(resposta.Fontes, f => f.Nome.Contains("CAGED"));
+        await _analise.DidNotReceive().ObterAsync(Arg.Any<string>(), Arg.Any<AnaliseQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Ranking_pedido_numa_cidade_usa_o_estado_dela()
+    {
+        IaExtrai("""{"intencao":"carreira","ocupacoes":["Técnico de enfermagem"],"municipio":"Juiz de Fora","uf":"MG","regiao":null,"anos":null}""");
+        _momento.RankingCidadesOcupacaoAsync("3222", Arg.Any<Localidade>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ResultadoFonte<RankingCidades>.Sucesso(new RankingCidades("out/2025 a set/2026",
+                [new CidadeNoRanking("3106200", "Belo Horizonte (MG)", 5000, 4000)]), "Novo CAGED", DateTimeOffset.UnixEpoch));
+
+        await Perguntar("Quais cidades perto de Juiz de Fora mais contratam técnico de enfermagem?");
+
+        await _momento.Received(1).RankingCidadesOcupacaoAsync("3222", Arg.Is<Localidade>(l => l.Codigo == "31"), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 }

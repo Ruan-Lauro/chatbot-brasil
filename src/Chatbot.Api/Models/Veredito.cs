@@ -41,6 +41,13 @@ public sealed record Indicador(
     string Fonte,
     int? Pontos = null)
 {
+    /// <summary>
+    /// A conta por trás do número, com numerador, denominador e anos (ex.: "15.361 formados em 2024 ÷
+    /// 35.884 empregos formais em 2024 × 100"). Veio de uma revisão externa que não conseguia refazer
+    /// as contas só com os números da tela.
+    /// </summary>
+    public string? Calculo { get; init; }
+
     public static Indicador Informativo(string codigo, string nome, decimal? valor, string unidade, string fonte, string? interpretacao = null) =>
         new(codigo, nome, valor, unidade, valor is null ? StatusDado.SemDado : StatusDado.Ok, interpretacao, fonte);
 

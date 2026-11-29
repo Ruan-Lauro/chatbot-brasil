@@ -577,6 +577,9 @@ A primeira versão era uma página com um campo de pergunta; virou uma conversa:
 - **Comparação entre dois lugares** ("compare Picos e Teresina", ou os botões "Comparar com o
   Brasil" e "Comparar com outro lugar"): os dois lugares lado a lado, com a conclusão calculada
   pelo código. Ex. real: negócio de software em Picos × Teresina → os dois +1 ponto, "parecidos".
+- **Ranking de cidades** ("quais cidades do Nordeste mais contratam em TI?"): as cidades da área
+  ordenadas pelas contratações com carteira dos últimos 12 meses (CAGED). Ex. real: Recife 2.769,
+  Fortaleza 1.663, Salvador 1.247. Cada indicador da análise também mostra a conta que o gerou.
 - **CNPJ de empresa grande** compara o setor na cidade da empresa com o Brasil. Ex. real: Magazine
   Luiza → varejo em Franca −3 × Brasil −2, com aviso de que a sede pesa nos números de Franca.
 - Conferido com a IA real: "eletricista" escolhido na busca vai para a CBO 7156 (a busca escrita

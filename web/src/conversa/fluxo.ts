@@ -10,7 +10,7 @@ export type Assunto =
   | { tipo: "carreira"; cbo: string; nome: string; titulo: string }
   | { tipo: "negocio"; cnae: string; nome: string; titulo: string };
 
-export type Tema = "geral" | "agora" | "concorrencia";
+export type Tema = "geral" | "agora" | "concorrencia" | "ranking";
 
 export type Acao =
   | { tipo: "menu" }
@@ -28,6 +28,7 @@ export type Acao =
   | { tipo: "pergunta"; pergunta: string }
   | { tipo: "outroLugar" }
   | { tipo: "comparar" }
+  | { tipo: "verLugar"; lugar: Lugar }
   | { tipo: "compararBrasil" }
   | { tipo: "outroAssunto"; alvo: "carreira" | "negocio" };
 
@@ -168,8 +169,26 @@ const TEMAS: Record<Assunto["tipo"], [string, Tema][]> = {
 const perguntaTema = (assunto: Assunto, lugar: Lugar): MensagemBot =>
   opcoes(
     `O que você quer saber sobre ${assunto.titulo} ${noLugar(lugar)}?`,
-    TEMAS[assunto.tipo].map(([rotulo, tema]) => ({ rotulo, acao: { tipo: "tema", tema } })),
+    [
+      ...TEMAS[assunto.tipo],
+      // Ranking só faz sentido numa área com várias cidades.
+      ...(lugar.nivel === "municipio" ? [] : [["Quais cidades mais contratam?", "ranking"] as [string, Tema]]),
+    ].map(([rotulo, tema]) => ({ rotulo, acao: { tipo: "tema", tema } })),
   );
+
+/** "da região Nordeste", "do estado de Minas Gerais", "do Brasil". */
+function doLugar(lugar: Lugar): string {
+  switch (lugar.nivel) {
+    case "brasil":
+      return "do Brasil";
+    case "estado":
+      return `do estado de ${lugar.nome}`;
+    case "regiao":
+      return `da região ${lugar.nome}`;
+    default:
+      return `perto de ${lugar.nome}`;
+  }
+}
 
 const SOBRE =
   "Eu respondo três tipos de pergunta, sempre com dados oficiais:\n" +
@@ -183,7 +202,8 @@ const EXPLICACAO =
   "Como ler a resposta:\n" +
   "• O veredito (Boa aposta, Depende, Cuidado) soma pontos de regras fixas: cada motivo mostra o que contou.\n" +
   "• Os números são calculados pelo sistema com dados oficiais; a IA só escreve o texto, e o sistema confere cada número dele.\n" +
-  "• Tendência: quanto o emprego formal cresceu ou caiu por ano (RAIS, até 2025).\n" +
+  "• Tendência: quanto o emprego formal cresceu ou caiu por ano (RAIS, até 2025), em taxa anual composta.\n" +
+  "• Em \"Todos os números\", cada valor mostra a conta: numerador, denominador e os anos usados.\n" +
   "• Últimos 12 meses: contratações menos demissões no CAGED, o retrato mais recente.\n" +
   "• Concentração: se o lugar tem mais (ou menos) empregos na área que a média do Brasil.\n" +
   "• Confiança baixa: o lugar tem poucos empregos na área, então os números oscilam muito.";
@@ -229,6 +249,11 @@ function pedirComparacao(estado: EstadoFluxo, segundo: Lugar): Passo {
 
 export function montarPergunta(assunto: Assunto, lugar: Lugar, tema: Tema): string {
   const onde = noLugar(lugar);
+  if (tema === "ranking") {
+    return assunto.tipo === "carreira"
+      ? `Quais cidades ${doLugar(lugar)} mais contratam ${assunto.titulo}?`
+      : `Quais cidades ${doLugar(lugar)} mais contratam no ramo de ${assunto.nome.toLowerCase()}?`;
+  }
   if (assunto.tipo === "carreira") {
     switch (tema) {
       case "agora":
@@ -361,6 +386,13 @@ export function avancar(estado: EstadoFluxo, acao: Acao): Passo {
       };
     case "compararBrasil":
       return pedirComparacao(estado, BRASIL);
+    case "verLugar": {
+      // Do ranking para a análise completa de uma cidade, com o mesmo assunto.
+      const assunto = assuntoDoContexto(estado.contexto);
+      if (!assunto || !estado.contexto) return { estado, mensagens: [boasVindas()] };
+      const contexto = { ...estado.contexto, local: acao.lugar.nome, nivelLocal: acao.lugar.nivel, codigoLocal: acao.lugar.codigo };
+      return pedir(estado, montarPergunta(assunto, acao.lugar, "geral"), contexto);
+    }
     case "outroAssunto": {
       const lugar = lugarDoContexto(estado.contexto) ?? estado.lugar;
       const novo = { ...estado, assunto: null, lugar };
@@ -373,6 +405,21 @@ export function avancar(estado: EstadoFluxo, acao: Acao): Passo {
 export function depoisDaResposta(estado: EstadoFluxo, r: RespostaChat): Passo {
   const contexto = contextoDoEntendimento(r.entendimento) ?? estado.contexto;
   const novo: EstadoFluxo = { ...estado, assunto: null, lugar: null, contexto, comparando: false };
+
+  if (r.ranking?.length && contexto) {
+    const cidades: Opcao[] = r.ranking.slice(0, 5).map((c) => ({
+      rotulo: `Ver ${c.municipio}`,
+      acao: { tipo: "verLugar", lugar: { nivel: "municipio", codigo: c.codigoIbge, nome: c.municipio } },
+    }));
+    return {
+      estado: novo,
+      mensagens: [opcoes("Quer ver a análise completa de alguma cidade?", [
+        ...cidades,
+        { rotulo: "Ver a área inteira", acao: { tipo: "pergunta", pergunta: "E na área inteira, vale a pena?" } },
+        { rotulo: "Menu inicial", acao: { tipo: "menu" } },
+      ])],
+    };
+  }
 
   if (r.dadosSuficientes && contexto) {
     const lugar = lugarDoContexto(contexto);

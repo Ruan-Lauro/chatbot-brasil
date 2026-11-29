@@ -63,6 +63,12 @@ public interface IFonteMomento
 {
     Task<ResultadoFonte<MomentoEmprego>> ObterOcupacaoAsync(string cboFamilia, Localidade area, CancellationToken ct = default);
     Task<ResultadoFonte<MomentoEmprego>> ObterSetorAsync(string cnaeClasse, Localidade area, CancellationToken ct = default);
+
+    /// <summary>As cidades da área que mais contrataram na profissão nos últimos 12 meses.</summary>
+    Task<ResultadoFonte<RankingCidades>> RankingCidadesOcupacaoAsync(string cboFamilia, Localidade area, int limite, CancellationToken ct = default);
+
+    /// <summary>As cidades da área que mais contrataram no setor nos últimos 12 meses.</summary>
+    Task<ResultadoFonte<RankingCidades>> RankingCidadesSetorAsync(string cnaeClasse, Localidade area, int limite, CancellationToken ct = default);
 }
 
 /// <summary>Formação superior na área (Censo da Educação Superior / INEP, importado para o banco).</summary>

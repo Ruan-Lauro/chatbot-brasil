@@ -83,4 +83,35 @@ public class FonteMomentoBancoTests
         Assert.Equal(StatusDado.SemDado, r.Status);
         Assert.Contains("importar-caged", r.Motivo);
     }
+
+    // ---- Ranking de cidades ("quais cidades do Nordeste mais contratam…?") ----
+
+    [Fact]
+    public async Task Ranking_ordena_as_cidades_da_area_por_contratacoes_nos_12_meses()
+    {
+        var db = BancoDeTeste.Criar();
+        db.Municipios.AddRange(
+            new MunicipioRef { CodigoIbge = "2611606", Nome = "Recife", Uf = "PE", NomeNormalizado = "recife" },
+            new MunicipioRef { CodigoIbge = "2304400", Nome = "Fortaleza", Uf = "CE", NomeNormalizado = "fortaleza" },
+            new MunicipioRef { CodigoIbge = "2208007", Nome = "Picos", Uf = "PI", NomeNormalizado = "picos" },
+            new MunicipioRef { CodigoIbge = "3550308", Nome = "São Paulo", Uf = "SP", NomeNormalizado = "sao paulo" });
+        db.AddRange(
+            Ocup(202609, "261160", 300, 200), Ocup(202510, "261160", 100, 50),  // Recife: 400 admissões
+            Ocup(202609, "230440", 350, 400),                                   // Fortaleza: 350
+            Ocup(202609, "220800", 10, 5),                                      // Picos: 10
+            Ocup(202609, "355030", 9000, 8000),                                 // São Paulo: fora do Nordeste
+            Ocup(202609, "999999", 5000, 0),                                    // sem município
+            Ocup(202509, "220800", 9999, 0));                                   // fora da janela
+        await db.SaveChangesAsync();
+
+        var r = await new FonteMomentoBanco(db, RelogioFixo.Padrao())
+            .RankingCidadesOcupacaoAsync("3222", Geografia.Regiao("Nordeste")!.Localidade, 10);
+
+        Assert.Equal(StatusDado.Ok, r.Status);
+        var ranking = r.Dados!;
+        Assert.Equal("out/2025 a set/2026", ranking.Periodo);
+        Assert.Equal(["Recife (PE)", "Fortaleza (CE)", "Picos (PI)"], ranking.Cidades.Select(c => c.Nome));
+        Assert.Equal((400, 250, "2611606"), (ranking.Cidades[0].Admissoes, ranking.Cidades[0].Desligamentos, ranking.Cidades[0].CodigoIbge));
+        Assert.Equal(-50, ranking.Cidades[1].Saldo);
+    }
 }

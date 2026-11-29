@@ -571,4 +571,34 @@ public class AvaliadorCarreiraTests
         Assert.DoesNotContain(avaliacao.Indicadores, i => i.Codigo == "saldo_12_meses");
         Assert.DoesNotContain(avaliacao.Avisos, a => a.Contains("CAGED"));
     }
+
+    // ---- Transparência: cada indicador mostra a conta (feedback de uma revisão externa) ----
+
+    [Fact]
+    public void Formados_por_100_empregos_mostra_numerador_denominador_e_os_anos()
+    {
+        // A revisão dividiu os formados de 2024 pelos empregos de 2025 e achou outro número: a conta
+        // usa os empregos do mesmo ano dos formados, e agora isso aparece.
+        var indicador = Ind(_avaliador.Avaliar(ComFormacao(FormacaoComHistorico(2000, 3000))), "formados_por_100_empregos");
+
+        Assert.Contains("(2024)", indicador.Nome);
+        Assert.Matches(@"3\.000 formados em 2024 ÷ [\d.]+ empregos formais em 2024 × 100", indicador.Calculo);
+    }
+
+    [Fact]
+    public void Crescimento_do_emprego_diz_que_e_taxa_anual_composta_e_os_extremos()
+    {
+        var indicador = Ind(_avaliador.Avaliar(Cenario()), "crescimento_anual_emprego");
+
+        Assert.StartsWith("Taxa anual composta", indicador.Calculo);
+        Assert.Contains("2020", indicador.Calculo);
+        Assert.Contains("2025", indicador.Calculo);
+    }
+
+    [Theory]
+    [InlineData("salario_vs_media_cidade", "÷")]
+    [InlineData("crescimento_real_salario", "IPCA")]
+    [InlineData("quociente_locacional", "÷")]
+    public void Indicadores_que_pontuam_mostram_a_conta(string codigo, string trecho) =>
+        Assert.Contains(trecho, Ind(_avaliador.Avaliar(Cenario()), codigo).Calculo);
 }

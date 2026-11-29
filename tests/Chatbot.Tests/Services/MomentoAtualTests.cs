@@ -73,4 +73,9 @@ public class MomentoAtualTests
     [Fact]
     public void Sem_dados_do_CAGED_nao_gera_indicador() =>
         Assert.Null(MomentoAtual.Avaliar(null, JuizDeFora, 10_000, 2025, 1, "CAGED"));
+
+    [Fact]
+    public void Saldo_mostra_a_conta() =>
+        Assert.Equal("1.200 admissões − 1.000 desligamentos = +200; +200 ÷ 10.000 empregos formais de 2025 = 2,0%",
+            Avaliar(1200, 1000).Indicador.Calculo);
 }
