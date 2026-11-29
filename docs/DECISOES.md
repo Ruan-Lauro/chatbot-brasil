@@ -724,3 +724,32 @@ Casos reais na tela nova:
 
 **Testes:** 633 na API e 40 na tela.
 
+## 25. Transparência das contas e ranking de cidades (29/11/2026)
+
+Uma revisão externa da resposta "Quais cidades do Nordeste oferecem mais oportunidades… em TI?"
+apontou cinco problemas. Conferidos nos dados:
+- **Formados por 100 empregos (42,8) "não bate" com 15.361 ÷ 38.245:** a conta usa os empregos do
+  mesmo ano dos formados (2024: 35.884), o que está certo, mas não aparecia. Agora o nome traz o
+  ano e o indicador mostra a conta.
+- **Série de salários "até 2024, de R$ 7.130 a R$ 7.590":** a revisão leu as marcas do eixo do
+  gráfico, não os dados (a série vai de R$ 7.431,75 em 2020 a R$ 7.456,53 em 2025, igual ao
+  salário médio). A tela passou a listar os valores ano a ano.
+- **Ganho real de 0,1% "incompatível":** com os valores reais, a taxa composta dá 0,07% ao ano;
+  o erro veio da mesma leitura do eixo.
+- **Média ou taxa composta?** Composta (CAGR); agora a conta diz.
+- **A pergunta sobre cidades não foi respondida:** verdade. O sistema não ordenava cidades e
+  respondeu pela região sem avisar.
+
+**Decisões:**
+- `Indicador.Calculo`: os indicadores com divisão ou taxa mostram a conta, com numerador,
+  denominador e anos (`Calculos`), e a tela mostra em "Todos os números".
+- **Ranking de cidades** ("quais cidades…", "onde tem mais…", reconhecido pelo código em
+  `PedidoDeRanking`): as cidades da área ordenadas pelas contratações com carteira dos últimos
+  12 meses (Novo CAGED já importado), com desligamentos e saldo. Numa cidade, vale o estado dela.
+  Texto montado pelo código, sem IA. Cada cidade vira um botão para a análise completa, e o fluxo
+  guiado ganhou o tema "Quais cidades mais contratam?".
+- Limite: o ranking mede contratações (vagas preenchidas), não vagas abertas, e favorece cidades
+  grandes; o aviso diz isso. Não há ranking pela RAIS (exigiria uma consulta por cidade).
+
+**Testes:** 658 na API e 45 na tela.
+

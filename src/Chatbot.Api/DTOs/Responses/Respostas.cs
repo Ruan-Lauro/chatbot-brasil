@@ -27,7 +27,8 @@ public sealed record IndicadorDto(
     string Status,
     string? Interpretacao,
     string Fonte,
-    int? Pontos = null);
+    int? Pontos = null,
+    string? Calculo = null);            // a conta, com numerador, denominador e anos (transparência)
 
 public sealed record VereditoDto(
     string Nivel,                       // "verde" | "amarelo" | "vermelho"
@@ -62,7 +63,11 @@ public sealed record ChatResponse(
     bool TextoGeradoPorIa,              // false = texto padrão montado pelo código
     string? Modelo,
     IReadOnlyList<SerieDto>? Series = null, // emprego e salário ano a ano, para os gráficos da tela
-    IReadOnlyList<LugarComparadoDto>? Comparacao = null); // quando a pergunta compara dois lugares
+    IReadOnlyList<LugarComparadoDto>? Comparacao = null, // quando a pergunta compara dois lugares
+    IReadOnlyList<CidadeRankingDto>? Ranking = null);     // quando a pergunta pede "quais cidades mais contratam"
+
+/// <summary>Uma cidade no ranking de contratações com carteira (Novo CAGED, últimos 12 meses).</summary>
+public sealed record CidadeRankingDto(string Municipio, string CodigoIbge, int Admissoes, int Desligamentos, int Saldo);
 
 /// <summary>Um dos lugares de uma comparação: o veredito e os números de cada um, lado a lado.</summary>
 public sealed record LugarComparadoDto(

@@ -351,7 +351,7 @@ Os textos do Swagger vêm dos comentários `///` dos controllers. O contrato bru
 
 ## Testes
 
-TDD: o teste é escrito antes do código. São **633 testes** na API (mais 40 da tela, com Vitest e Testing Library), que rodam em ~1 s, sem internet,
+TDD: o teste é escrito antes do código. São **658 testes** na API (mais 45 da tela, com Vitest e Testing Library), que rodam em ~1 s, sem internet,
 sem banco real e sem IA real.
 
 | Área | Testes | Como |
@@ -535,6 +535,10 @@ flowchart LR
   conclusão é do código (`ConclusaoComparacao`) e a redação usa o prompt `redacao_comparacao`, com as
   mesmas conferências (números, dois números citados e a conclusão na primeira frase). Empresa de
   grande porte (CNPJ) é comparada automaticamente com o setor no Brasil.
+- **Ranking de cidades:** `PedidoDeRanking` reconhece "quais cidades…"; `IFonteMomento` ordena as
+  cidades da área pelas contratações do CAGED (`ChatResponse.Ranking`), com texto montado pelo código.
+- **Transparência:** `Indicador.Calculo` traz a conta de cada indicador (numerador, denominador e
+  anos), e a tela lista os valores ano a ano das séries.
 - **Teto de gasto:** `ModeloComTetoDeGasto` envolve o modelo de IA (mesmo padrão Decorator do
   cache). Antes de cada chamada soma o gasto do dia (horário de Brasília) na tabela `uso_ia`; no
   teto (`Ia:TetoDiarioUsd`, padrão US$ 2), não chama a IA e o chat responde 503 explicando o

@@ -47,8 +47,12 @@ public static class MomentoAtual
         if (momento.Movimentacoes < MinimoMovimentacoes)
             frase += " Mas são poucos registros, então esse número muda muito de um mês para outro.";
 
+        var conta = $"{Formatar.Numero(momento.Admissoes)} admissões − {Formatar.Numero(momento.Desligamentos)} desligamentos = {Sinal(momento.Saldo)}";
+        if (empregosBase is > 0)
+            conta += $"; {Sinal(momento.Saldo)} ÷ {Formatar.Numero(empregosBase.Value)} empregos formais de {anoBase} = " +
+                     $"{Formatar.Decimal1(momento.Saldo / empregosBase.Value * 100)}%";
         var indicador = new Indicador("saldo_12_meses", $"Saldo de empregos com carteira {lugar.Em} ({momento.Periodo})",
-            momento.Saldo, "vínculos", StatusDado.Ok, frase, fonte, Pontos: null);
+            momento.Saldo, "vínculos", StatusDado.Ok, frase, fonte, Pontos: null) { Calculo = conta };
         return (indicador, frase);
     }
 

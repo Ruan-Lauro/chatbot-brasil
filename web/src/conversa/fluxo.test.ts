@@ -224,3 +224,41 @@ describe("depois da resposta", () => {
     ]);
   });
 });
+
+describe("ranking de cidades", () => {
+  const rankingNordeste = resposta({
+    resposta: "Nos últimos 12 meses…",
+    entendimento: entendimento({ ocupacao: "Analistas de tecnologia da informação", cboFamilia: "2124", local: "Nordeste", nivelLocal: "regiao", codigoLocal: "2" }),
+    ranking: [
+      { municipio: "Recife (PE)", codigoIbge: "2611606", admissoes: 2100, desligamentos: 1900, saldo: 200 },
+      { municipio: "Fortaleza (CE)", codigoIbge: "2304400", admissoes: 1800, desligamentos: 1850, saldo: -50 },
+    ],
+  });
+
+  it("cada cidade do ranking vira um botão para ver a análise dela", () => {
+    const passo = depoisDaResposta(estadoInicial, rankingNordeste);
+    expect(rotulos(opcoesDe(passo)).slice(0, 2)).toEqual(["Ver Recife (PE)", "Ver Fortaleza (CE)"]);
+
+    const ver = avancar(passo.estado, opcoesDe(passo)[0].acao);
+    expect(ver.pedido).toEqual({
+      pergunta: "Vale a pena trabalhar como analistas de tecnologia da informação em Recife (PE)?",
+      contexto: {
+        intencao: "carreira", ocupacao: "Analistas de tecnologia da informação", cboFamilia: "2124", setor: null, cnaeClasse: null,
+        local: "Recife (PE)", nivelLocal: "municipio", codigoLocal: "2611606",
+      },
+    });
+  });
+
+  it("no fluxo guiado, estado ou região oferecem o tema das cidades que mais contratam", () => {
+    const passo = avancar({ ...estadoInicial, assunto: enfermagem }, { tipo: "lugar", lugar: REGIOES[1] });
+    expect(rotulos(opcoesDe(passo))).toContain("Quais cidades mais contratam?");
+    const cidade = avancar({ ...estadoInicial, assunto: enfermagem }, { tipo: "lugar", lugar: juizDeFora });
+    expect(rotulos(opcoesDe(cidade))).not.toContain("Quais cidades mais contratam?");
+  });
+
+  it("a pergunta do ranking é reconhecida pela API", () => {
+    expect(montarPergunta(enfermagem, REGIOES[1], "ranking")).toBe("Quais cidades da região Nordeste mais contratam técnico de enfermagem?");
+    expect(montarPergunta(padaria, BRASIL, "ranking")).toBe("Quais cidades do Brasil mais contratam no ramo de padaria?");
+  });
+});
+

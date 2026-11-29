@@ -3,6 +3,7 @@ using Chatbot.Api.Configuration;
 using Chatbot.Api.Data;
 using Chatbot.Api.DTOs.Requests;
 using Chatbot.Api.DTOs.Responses;
+using Chatbot.Api.Integrations;
 using Chatbot.Api.Models;
 using Chatbot.Api.Models.Enums;
 using Chatbot.Api.Services;
@@ -27,7 +28,8 @@ public sealed partial class AgenteChat(
     IModeloLinguagem? modelo = null,
     IOptions<IaOptions>? opcoes = null,
     IAnaliseSetorService? analiseSetor = null,
-    IAnaliseEmpresaService? analiseEmpresa = null)
+    IAnaliseEmpresaService? analiseEmpresa = null,
+    IFonteMomento? momento = null)
 {
     private readonly int _maxTokensResposta = opcoes?.Value.MaxTokensResposta ?? new IaOptions().MaxTokensResposta;
 
@@ -149,6 +151,15 @@ public sealed partial class AgenteChat(
             && NomesDeProfissao.Aviso(ocupacao.CboFamilia) is { } avisoFamilia)
             avisosDoLugar.Add(avisoFamilia);
 
+        // "Quais cidades do Nordeste mais contratam…?": ranking de cidades, não a análise de um lugar.
+        if (momento is not null && PedidoDeRanking.Pede(pedido.Pergunta))
+        {
+            var areaRanking = AreaDoRanking(area);
+            return await RankingAsync(ocupacao.Nome.ToLowerInvariant(), areaRanking,
+                await momento.RankingCidadesOcupacaoAsync(ocupacao.CboFamilia, areaRanking, TamanhoRanking, ct),
+                Entendimento(intencao, ocupacao, area: areaRanking));
+        }
+
         // 3. Analisar (mesma lógica do GET /analise)
         var resultado = await analise.ObterAsync(ocupacao.CboFamilia, Consulta(area, intencao), ct);
 
@@ -254,6 +265,14 @@ public sealed partial class AgenteChat(
         {
             return Ok(SemDadosNegocio($"Não encontrei a cidade \"{intencao.Municipio}\". Confira o nome e, se puder, informe o estado.",
                 "Cidade não encontrada.", Entendimento(intencao, setor: setor)));
+        }
+
+        if (momento is not null && PedidoDeRanking.Pede(pergunta))
+        {
+            var areaRanking = AreaDoRanking(lugar.Area);
+            return await RankingAsync($"no setor de {setor.Nome.ToLowerInvariant()}", areaRanking,
+                await momento.RankingCidadesSetorAsync(setor.CnaeClasse, areaRanking, TamanhoRanking, ct),
+                Entendimento(intencao, area: areaRanking, setor: setor));
         }
 
         var avisosDoLugar = lugar.Area.Nivel == NivelLocalidade.Brasil && !lugar.CitouLugar ? new[] { AvisoBrasilInteiro } : [];
@@ -440,6 +459,52 @@ public sealed partial class AgenteChat(
         return palavras.Count == 0
             ? perguntaNormalizada.Contains(TextoBusca.Normalizar(nome))
             : palavras.Any(perguntaNormalizada.Contains);
+    }
+
+    // ---- Ranking de cidades ----
+
+    public const int TamanhoRanking = 10;
+    private const int CidadesNoTexto = 5;
+
+    /// <summary>Ranking é de cidades dentro de uma área: numa cidade, vale o estado dela.</summary>
+    private static Localidade AreaDoRanking(Localidade area) =>
+        area.Nivel == NivelLocalidade.Municipio ? Geografia.AreaAcima(area) ?? Localidade.Brasil : area;
+
+    /// <summary>
+    /// Texto montado pelo código (sem IA): é uma lista de números, e a IA não acrescentaria nada além
+    /// do risco de trocar uma cidade de lugar.
+    /// </summary>
+    private static Task<ResultadoServico<ChatResponse>> RankingAsync(string assunto, Localidade area,
+        ResultadoFonte<RankingCidades> resultado, EntendimentoDto entendimento)
+    {
+        if (resultado.Status == StatusDado.Erro)
+            return Task.FromResult(ResultadoServico<ChatResponse>.Indisponivel(resultado.Motivo!));
+        if (resultado is not { TemDados: true, Dados.Cidades.Count: > 0 })
+        {
+            return Task.FromResult(Ok(SemDados(
+                resultado.Motivo ?? $"O CAGED não registra contratações de {assunto} {area.Em} nos últimos 12 meses.",
+                "Sem contratações no período.", entendimento)));
+        }
+
+        var ranking = resultado.Dados!;
+        static string Sinal(int v) => v > 0 ? $"+{Formatar.Numero(v)}" : Formatar.Numero(v);
+        var lista = string.Join("; ", ranking.Cidades.Take(CidadesNoTexto).Select(c =>
+            $"{c.Nome}, com {Formatar.Numero(c.Admissoes)} contratações (saldo de {Sinal(c.Saldo)})"));
+        var texto = $"Nos últimos 12 meses ({ranking.Periodo}), as cidades {area.De} que mais contrataram {assunto} " +
+                    $"com carteira assinada foram: {lista}. A lista é pelo número de contratações (admissões); o saldo " +
+                    "(contratações menos desligamentos) mostra se a cidade contratou mais do que demitiu. " +
+                    "Escolha uma cidade para ver a análise completa dela.";
+
+        var avisos = new List<string>
+        {
+            "O ranking usa as contratações com carteira assinada do Novo CAGED. Contratações são vagas preenchidas, " +
+            "não vagas abertas, e cidades grandes tendem a aparecer primeiro porque têm mais empregos.",
+            MomentoAtual.Aviso,
+            AvisoEducativo,
+        };
+        return Task.FromResult(Ok(new ChatResponse(
+            texto, true, entendimento, null, [], [resultado.ParaFonte(ranking.Periodo)], avisos, null, false, null,
+            Ranking: ranking.Cidades.Select(c => new CidadeRankingDto(c.Nome, c.CodigoIbge, c.Admissoes, c.Desligamentos, c.Saldo)).ToList())));
     }
 
     // ---- Comparação entre dois lugares ----

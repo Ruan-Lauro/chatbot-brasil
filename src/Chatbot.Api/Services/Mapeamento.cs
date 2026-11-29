@@ -51,7 +51,7 @@ public static class Mapeamento
         new(codigo, nome, valor, unidade, valor is null ? "sem_dado" : "ok", null, fonte);
 
     public static IndicadorDto ParaDto(this Indicador i) =>
-        new(i.Codigo, i.Nome, i.Valor, i.Unidade, ParaTexto(i.Status), i.Interpretacao, i.Fonte, i.Pontos);
+        new(i.Codigo, i.Nome, i.Valor, i.Unidade, ParaTexto(i.Status), i.Interpretacao, i.Fonte, i.Pontos, i.Calculo);
 
     public static VereditoDto ParaDto(this Veredito v) =>
         new(v.Nivel.ToString().ToLowerInvariant(), v.Rotulo, v.Pontos, v.Confianca.ToString().ToLowerInvariant(), v.Motivos);

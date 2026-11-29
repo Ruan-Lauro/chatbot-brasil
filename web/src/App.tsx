@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { useConversa, type Mensagem } from "./conversa/useConversa";
 import { CartaoAnalise } from "./componentes/CartaoAnalise";
 import { CartaoComparacao } from "./componentes/CartaoComparacao";
+import { CartaoRanking } from "./componentes/CartaoRanking";
 import { Interacoes } from "./componentes/Interacoes";
 import type { Opcao } from "./conversa/fluxo";
 
@@ -76,7 +77,9 @@ function MensagemNaTela({ mensagem, ativa, onEscolher }: { mensagem: Mensagem; a
         <div className="flex gap-3">
           <Logo pequeno />
           <div className="min-w-0 flex-1">
-            {mensagem.resposta.comparacao?.length === 2 ? (
+            {mensagem.resposta.ranking?.length ? (
+              <CartaoRanking resposta={mensagem.resposta} />
+            ) : mensagem.resposta.comparacao?.length === 2 ? (
               <CartaoComparacao resposta={mensagem.resposta} />
             ) : (
               <CartaoAnalise resposta={mensagem.resposta} />

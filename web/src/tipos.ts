@@ -34,6 +34,8 @@ export interface Indicador {
   interpretacao: string | null;
   fonte: string;
   pontos: number | null;
+  /** A conta, com numerador, denominador e anos. */
+  calculo?: string | null;
 }
 
 export interface Serie {
@@ -69,6 +71,16 @@ export interface RespostaChat {
   series: Serie[] | null;
   /** Quando a pergunta compara dois lugares: o veredito e os números de cada um. */
   comparacao?: LugarComparado[] | null;
+  /** Quando a pergunta pede "quais cidades mais contratam". */
+  ranking?: CidadeRanking[] | null;
+}
+
+export interface CidadeRanking {
+  municipio: string;
+  codigoIbge: string;
+  admissoes: number;
+  desligamentos: number;
+  saldo: number;
 }
 
 export interface LugarComparado {

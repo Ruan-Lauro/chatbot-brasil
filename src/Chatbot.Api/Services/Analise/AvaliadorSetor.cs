@@ -177,7 +177,7 @@ public sealed class AvaliadorSetor(RegrasSetor regras) : IAvaliador<DadosSetor>
         }
 
         motivos.Add(t.Frase);
-        indicadores.Add(new Indicador(codigo, nome, t.Valor, "%", StatusDado.Ok, t.Frase, d.FonteRais, t.Pontos));
+        indicadores.Add(new Indicador(codigo, nome, t.Valor, "%", StatusDado.Ok, t.Frase, d.FonteRais, t.Pontos) { Calculo = Calculos.TaxaComposta(serie, "empregos") });
         return (t.Pontos, t.Salto is not null);
     }
 
@@ -209,7 +209,11 @@ public sealed class AvaliadorSetor(RegrasSetor regras) : IAvaliador<DadosSetor>
                     };
 
         motivos.Add(frase);
-        indicadores.Add(new Indicador(codigo, nome, local, "habitantes", StatusDado.Ok, frase, fonte, pontos));
+        indicadores.Add(new Indicador(codigo, nome, local, "habitantes", StatusDado.Ok, frase, fonte, pontos)
+        {
+            Calculo = $"{Formatar.Numero(ValorMaisProximo(d.PopulacaoLocal, ano)!.Value)} habitantes (estimativa do IBGE mais próxima de {ano}) ÷ " +
+                      $"{Formatar.Numero(empregos)} empregos formais no setor em {ano}",
+        });
         return pontos;
     }
 
@@ -241,7 +245,11 @@ public sealed class AvaliadorSetor(RegrasSetor regras) : IAvaliador<DadosSetor>
                     };
 
         motivos.Add(frase);
-        indicadores.Add(new Indicador(codigo, nome, local, "R$", StatusDado.Ok, frase, fonte, pontos));
+        indicadores.Add(new Indicador(codigo, nome, local, "R$", StatusDado.Ok, frase, fonte, pontos)
+        {
+            Calculo = $"PIB de {ano} ({Formatar.DinheiroInteiro(d.PibLocal!.Ultimo!.Valor)}) ÷ " +
+                      $"{Formatar.Numero(ValorMaisProximo(d.PopulacaoLocal, ano!.Value)!.Value)} habitantes (estimativa mais próxima de {ano})",
+        });
         return pontos;
     }
 
@@ -273,7 +281,11 @@ public sealed class AvaliadorSetor(RegrasSetor regras) : IAvaliador<DadosSetor>
                 : $"{sujeito} tem esse setor em proporção parecida com a do Brasil.";
 
         motivos.Add(frase);
-        indicadores.Add(new Indicador(codigo, nome, valor, "índice", StatusDado.Ok, frase, d.FonteRais, pontos));
+        indicadores.Add(new Indicador(codigo, nome, valor, "índice", StatusDado.Ok, frase, d.FonteRais, pontos)
+        {
+            Calculo = Calculos.Quociente(volume, ValorNoAno(d.TotalLocal?.Vinculos, ano)!.Value,
+                ValorNoAno(d.Brasil?.Vinculos, ano)!.Value, ValorNoAno(d.TotalBrasil?.Vinculos, ano)!.Value, d.Area.DoTipo, ano),
+        });
         return pontos;
     }
 
